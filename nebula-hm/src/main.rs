@@ -4,24 +4,33 @@
 use app::AppTx;
 use defmt::info;
 use embassy_executor::Spawner;
-use embassy_rp::{bind_interrupts, gpio::{Level, Output}, peripherals::USB, usb};
+use embassy_rp::{
+    bind_interrupts,
+    gpio::{Level, Output},
+    peripherals::{UART0, USB},
+    uart::{BufferedInterruptHandler, BufferedUart, BufferedUartRx},
+    usb,
+};
 use embassy_time::{Duration, Instant, Ticker};
-use embassy_usb::{Config, UsbDevice};
-use postcard_rpc::{sender_fmt, server::{Dispatch, Sender, Server}};
+use embassy_usb::UsbDevice;
+use embedded_io_async::{Read, Write};
+use postcard_rpc::{
+    sender_fmt,
+    server::{Dispatch, Sender, Server},
+};
 use static_cell::StaticCell;
+use {defmt_rtt as _, panic_probe as _};
 
 bind_interrupts!(pub struct Irqs {
     USBCTRL_IRQ => usb::InterruptHandler<USB>;
+    UART0_IRQ => BufferedInterruptHandler<UART0>;
 });
-
-use {defmt_rtt as _, panic_probe as _};
 
 pub mod app;
 pub mod handlers;
 
-
-fn usb_config(serial: &'static str) -> Config<'static> {
-    let mut config = Config::new(0x0000, 0x1337);
+fn usb_config(serial: &'static str) -> embassy_usb::Config<'static> {
+    let mut config = embassy_usb::Config::new(0x0000, 0x1337);
     config.manufacturer = Some("GPTechinno");
     config.product = Some("Nebula-HM");
     config.serial_number = Some(serial);
@@ -67,12 +76,39 @@ async fn main(spawner: Spawner) {
     // USB/RPC INIT
     let driver = usb::Driver::new(p.USB, Irqs);
     let pbufs = app::PBUFS.take();
-    let config = usb_config(ser_buf);
-    let led = Output::new(p.PIN_25, Level::Low);
+    let usb_cfg = usb_config(ser_buf);
 
-    let context = app::Context { unique_id, led };
+    // ASIC UART INIT
+    let (uart_tx_pin, uart_rx_pin, uart) = (p.PIN_0, p.PIN_1, p.UART0);
+    static TX_BUF: StaticCell<[u8; 16]> = StaticCell::new();
+    let uart_tx_buf = &mut TX_BUF.init([0; 16])[..];
+    static RX_BUF: StaticCell<[u8; 16]> = StaticCell::new();
+    let uart_rx_buf = &mut RX_BUF.init([0; 16])[..];
+    let uart = BufferedUart::new(
+        uart,
+        Irqs,
+        uart_tx_pin,
+        uart_rx_pin,
+        uart_tx_buf,
+        uart_rx_buf,
+        embassy_rp::uart::Config::default(),
+    );
+    let (mut _asic_command, _asic_response) = uart.split();
+    let _asic_reset = Output::new(p.PIN_22, Level::Low);
+    let _asic_busy = Output::new(p.PIN_23, Level::Low);
+    // TODO: give asic_command / asic_response / asic_busy / asic_reset to the bm13xx_chain driver
 
-    let (device, tx_impl, rx_impl) = app::STORAGE.init_poststation(driver, config, pbufs.tx_buf.as_mut_slice());
+    let led_green = Output::new(p.PIN_24, Level::Low);
+    let led_red = Output::new(p.PIN_25, Level::Low);
+
+    let context = app::Context {
+        unique_id,
+        led_green,
+        led_red,
+    };
+
+    let (device, tx_impl, rx_impl) =
+        app::STORAGE.init_poststation(driver, usb_cfg, pbufs.tx_buf.as_mut_slice());
     let dispatcher = app::Miner::new(context, spawner.into());
     let vkk = dispatcher.min_key_len();
     let mut server: app::AppServer = Server::new(

@@ -5,22 +5,6 @@ use postcard_schema::Schema;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize, Schema)]
-pub struct SleepMillis {
-    pub millis: u16,
-}
-
-#[derive(Debug, Serialize, Deserialize, Schema)]
-pub struct SleptMillis {
-    pub millis: u16,
-}
-
-#[derive(Debug, Serialize, Deserialize, Schema)]
-pub enum LedState {
-    Off,
-    On,
-}
-
-#[derive(Debug, Serialize, Deserialize, Schema)]
 pub enum Asic {
     Bm1362,
     Bm1366,
@@ -69,8 +53,6 @@ endpoints! {
     | ----------                | ---------     | ----------            | ----                          |
     | GetUniqueIdEndpoint       | ()            | u64                   | "poststation/unique_id/get"   |
     | RebootToPicoBoot          | ()            | ()                    | "picoboot/reset"              |
-    | SleepEndpoint             | SleepMillis   | SleptMillis           | "nebula/sleep"                |
-    | SetLedEndpoint            | LedState      | ()                    | "nebula/led/set"              |
     | GetInfoEndpoint           | ()            | Info<'a>              | "nebula/info"                 |
 }
 

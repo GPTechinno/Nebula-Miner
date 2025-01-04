@@ -1,15 +1,10 @@
-use crate::handlers::{
-    hash_job, info, picoboot_reset, set_led, sleep_handler, stop_hashing, unique_id,
-};
+use crate::handlers::{hash_job, info, picoboot_reset, stop_hashing, unique_id};
 use embassy_rp::{gpio::Output, peripherals::USB, usb};
 use embassy_sync::blocking_mutex::raw::ThreadModeRawMutex;
-use nebula_hicd::{
-    GetInfoEndpoint, GetUniqueIdEndpoint, JobTopic, RebootToPicoBoot, SetLedEndpoint,
-    SleepEndpoint, StopTopic,
-};
+use nebula_hicd::{GetInfoEndpoint, GetUniqueIdEndpoint, JobTopic, RebootToPicoBoot, StopTopic};
 use nebula_hicd::{ENDPOINT_LIST, TOPICS_IN_LIST, TOPICS_OUT_LIST};
 use postcard_rpc::server::impls::embassy_usb_v0_3::{
-    dispatch_impl::{spawn_fn, WireRxBuf, WireRxImpl, WireSpawnImpl, WireStorage, WireTxImpl},
+    dispatch_impl::{WireRxBuf, WireRxImpl, WireSpawnImpl, WireStorage, WireTxImpl},
     PacketBuffers,
 };
 use postcard_rpc::{
@@ -24,7 +19,8 @@ pub struct Context {
     /// We'll use this unique ID to identify ourselves to the poststation
     /// server. This should be unique per device.
     pub unique_id: u64,
-    pub led: Output<'static>,
+    pub led_green: Output<'static>,
+    pub led_red: Output<'static>,
 }
 
 impl SpawnContext for Context {
@@ -107,8 +103,6 @@ define_dispatch! {
         | ----------                | ----      | -------                       |
         | GetUniqueIdEndpoint       | blocking  | unique_id                     |
         | RebootToPicoBoot          | blocking  | picoboot_reset                |
-        | SleepEndpoint             | spawn     | sleep_handler                 |
-        | SetLedEndpoint            | blocking  | set_led                       |
         | GetInfoEndpoint           | blocking  | info                          |
     };
 
