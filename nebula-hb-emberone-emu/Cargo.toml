@@ -1,0 +1,16 @@
+[package]
+name = "nebula-hb-emberone-emu"
+version = "0.1.0"
+edition = "2024"
+description = "The emberOne/00 hashboard on rp2040-rax: its chain of BM1362, regulator, sensors, and a control board driving it"
+
+[dependencies]
+defmt-decoder = "1.2"
+goblin = "0.10"
+nebula-hicd = { path = "../nebula-hicd" }
+nebula-host = { path = "../nebula-host" }
+rp2040-rax = { path = "../../emulator/rp2040-rax" }
+sha2 = "0.10"
+
+[profile.release]
+debug = 1
