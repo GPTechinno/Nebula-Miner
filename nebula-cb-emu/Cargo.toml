@@ -1,0 +1,19 @@
+[package]
+name = "nebula-cb-emu"
+version = "0.1.0"
+edition = "2024"
+description = "The Nebula control board emulated: a NUCLEO-H743ZI2 on stm32h7-rax running nebula-cb, emberOne/00 hashboards behind a USB hub, a network to a pool"
+
+[dependencies]
+defmt-decoder = "1.2"
+# the network around the board: a router with DHCP, DNS and NAT to the host's sockets
+esp32s3-rax = { git = "https://github.com/GPTechinno/esp32s3-rax", branch = "main" }
+goblin = "0.10"
+nebula-hb-emberone-emu = { path = "../nebula-hb-emberone-emu" }
+rp2040-rax = { path = "../../emulator/rp2040-rax" }
+serde_json = "1"
+sha2 = "0.10"
+stm32h7-rax = { path = "../../emulator/stm32h7-rax" }
+
+[profile.release]
+debug = 1

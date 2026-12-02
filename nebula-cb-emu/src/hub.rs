@@ -1,0 +1,444 @@
+//! What the NUCLEO's USB port reaches: a full-speed hub and the hashboards'
+//! RP2040s on its ports, or one RP2040 alone.
+//!
+//! The hub answers the standard requests (descriptors, address,
+//! configuration, status) and the hub class's (hub descriptor, hub and port
+//! status, port features), and reports its ports' changes on its interrupt
+//! endpoint. A port's reset lasts 10 frames. Transactions to another address
+//! go to the device of an enabled port that has it.
+
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
+
+use rp2040_rax::devices::{Peripherals as Rp2040Peripherals, usb::Handshake as RpHandshake};
+use stm32h7_rax::devices::otg::{Handshake, UsbBus};
+
+const MPS0: usize = 64;
+/// Frames a port reset lasts.
+const RESET_FRAMES: u8 = 10;
+
+/// An RP2040's USB device, as a bus reaches it.
+pub struct Rp2040Port(pub Arc<Mutex<Rp2040Peripherals>>);
+
+impl Rp2040Port {
+    fn with<T>(&self, f: impl FnOnce(&mut rp2040_rax::devices::usb::Device) -> T) -> T {
+        let mut p = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        f(&mut p.usb.dev)
+    }
+
+    fn attached(&self) -> bool {
+        self.with(|d| d.pullup())
+    }
+
+    fn address(&self) -> u8 {
+        self.with(|d| d.address())
+    }
+
+    fn reset(&self) {
+        self.with(|d| d.bus_reset());
+    }
+
+    fn setup(&self, packet: [u8; 8]) -> Handshake {
+        self.with(|d| d.setup(packet));
+        Handshake::Ack
+    }
+
+    fn transact_in(&self, ep: u8) -> Handshake {
+        convert(self.with(|d| d.transact_in(ep)))
+    }
+
+    fn transact_out(&self, ep: u8, data: &[u8], data1: bool) -> Handshake {
+        convert(self.with(|d| d.transact_out(ep, data, data1)))
+    }
+}
+
+fn convert(h: RpHandshake) -> Handshake {
+    match h {
+        RpHandshake::Data(d, pid) => Handshake::Data(d, pid),
+        RpHandshake::Ack => Handshake::Ack,
+        RpHandshake::Nak => Handshake::Nak,
+        RpHandshake::Stall => Handshake::Stall,
+        RpHandshake::Timeout => Handshake::Timeout,
+    }
+}
+
+/// One RP2040 on the port, without a hub.
+pub struct Direct {
+    pub device: Rp2040Port,
+    /// VBUS is on.
+    pub vbus: Arc<AtomicBool>,
+}
+
+impl UsbBus for Direct {
+    fn attached(&mut self) -> bool {
+        self.vbus.load(Ordering::Relaxed) && self.device.attached()
+    }
+
+    fn reset(&mut self) {
+        self.device.reset();
+    }
+
+    fn setup(&mut self, address: u8, ep: u8, packet: [u8; 8]) -> Handshake {
+        if address != self.device.address() || ep != 0 {
+            return Handshake::Timeout;
+        }
+        self.device.setup(packet)
+    }
+
+    fn transact_out(&mut self, address: u8, ep: u8, data: &[u8], data1: bool) -> Handshake {
+        if address != self.device.address() {
+            return Handshake::Timeout;
+        }
+        self.device.transact_out(ep, data, data1)
+    }
+
+    fn transact_in(&mut self, address: u8, ep: u8) -> Handshake {
+        if address != self.device.address() {
+            return Handshake::Timeout;
+        }
+        self.device.transact_in(ep)
+    }
+}
+
+#[derive(Default)]
+struct Port {
+    device: Option<Rp2040Port>,
+    power: bool,
+    connected: bool,
+    enabled: bool,
+    /// Frames left of the reset.
+    resetting: u8,
+    c_connection: bool,
+    c_enable: bool,
+    c_reset: bool,
+}
+
+impl Port {
+    fn status(&self) -> [u8; 4] {
+        let mut status = 0u16;
+        if self.connected {
+            status |= 1;
+        }
+        if self.enabled {
+            status |= 1 << 1;
+        }
+        if self.resetting > 0 {
+            status |= 1 << 4;
+        }
+        if self.power {
+            status |= 1 << 8;
+        }
+        let mut change = 0u16;
+        if self.c_connection {
+            change |= 1;
+        }
+        if self.c_enable {
+            change |= 1 << 1;
+        }
+        if self.c_reset {
+            change |= 1 << 4;
+        }
+        let [a, b] = status.to_le_bytes();
+        let [c, d] = change.to_le_bytes();
+        [a, b, c, d]
+    }
+
+    fn changed(&self) -> bool {
+        self.c_connection || self.c_enable || self.c_reset
+    }
+}
+
+/// A control transfer to the hub.
+enum Control {
+    /// Data for the host, how much went, the next PID.
+    In(Vec<u8>, usize, bool),
+    /// A request without data, done at its status stage.
+    NoData(Option<u8>),
+    Stall,
+}
+
+/// A full-speed hub of up to seven ports, self powered, power switched per
+/// port.
+pub struct Hub {
+    address: u8,
+    configuration: u8,
+    ports: Vec<Port>,
+    control: Option<Control>,
+    /// The interrupt endpoint's next PID.
+    interrupt_data1: bool,
+    /// VBUS is on.
+    pub vbus: Arc<AtomicBool>,
+    pub notes: Arc<Mutex<Vec<String>>>,
+}
+
+impl Hub {
+    pub fn new(devices: Vec<Rp2040Port>, vbus: Arc<AtomicBool>) -> Self {
+        assert!(devices.len() <= 7, "seven ports at most");
+        Self {
+            address: 0,
+            configuration: 0,
+            ports: devices
+                .into_iter()
+                .map(|d| Port {
+                    device: Some(d),
+                    ..Port::default()
+                })
+                .collect(),
+            control: None,
+            interrupt_data1: false,
+            vbus,
+            notes: Default::default(),
+        }
+    }
+
+    fn note(&self, s: String) {
+        self.notes.lock().unwrap().push(s);
+    }
+
+    fn device_descriptor() -> Vec<u8> {
+        vec![
+            18, 1, 0x00, 0x02, // USB 2.0
+            0x09, 0, 0, // hub, full speed
+            MPS0 as u8, 0x09, 0x12, 0x01, 0x00, // pid.codes test VID, PID 1
+            0x00, 0x01, // release 1.00
+            0, 0, 0, // no strings
+            1,
+        ]
+    }
+
+    fn config_descriptor(&self) -> Vec<u8> {
+        let mut d = vec![
+            9, 2, 25, 0, 1, 1, 0, 0xE0, 0, // self powered
+            9, 4, 0, 0, 1, 0x09, 0, 0, 0, // the hub interface
+            7, 5, 0x81, 0x03, 1, 0, 255, // its interrupt IN endpoint 1, 255 ms
+        ];
+        d[2] = d.len() as u8;
+        d
+    }
+
+    fn hub_descriptor(&self) -> Vec<u8> {
+        vec![
+            9,
+            0x29,
+            self.ports.len() as u8,
+            0x09, // per-port power switching and over-current protection
+            0x00,
+            5, // 10 ms from power on to power good
+            0,
+            0x00, // every device removable
+            0xFF, // port power control mask
+        ]
+    }
+
+    /// Answers a SETUP: the transfer that follows.
+    fn request(&mut self, s: [u8; 8]) -> Control {
+        let (kind, request) = (s[0], s[1]);
+        let value = u16::from_le_bytes([s[2], s[3]]);
+        let index = u16::from_le_bytes([s[4], s[5]]) as usize;
+        let length = u16::from_le_bytes([s[6], s[7]]) as usize;
+        let data_in = |mut d: Vec<u8>| {
+            d.truncate(length);
+            Control::In(d, 0, true)
+        };
+        let port = index.checked_sub(1).filter(|&i| i < self.ports.len());
+        match (kind, request) {
+            // GET_DESCRIPTOR: device, configuration
+            (0x80, 6) => match value >> 8 {
+                1 => data_in(Self::device_descriptor()),
+                2 => data_in(self.config_descriptor()),
+                _ => Control::Stall,
+            },
+            // GET_STATUS of the device: self powered
+            (0x80, 0) => data_in(vec![1, 0]),
+            (0x80, 8) => data_in(vec![self.configuration]),
+            (0x00, 5) => Control::NoData(Some(value as u8)),
+            (0x00, 9) => {
+                self.configuration = value as u8;
+                self.interrupt_data1 = false;
+                Control::NoData(None)
+            }
+            // the hub descriptor
+            (0xA0, 6) if value >> 8 == 0x29 => data_in(self.hub_descriptor()),
+            // GET_STATUS of the hub, of a port
+            (0xA0, 0) => data_in(vec![0, 0, 0, 0]),
+            (0xA3, 0) => match port {
+                Some(i) => data_in(self.ports[i].status().to_vec()),
+                None => Control::Stall,
+            },
+            // CLEAR_FEATURE of the hub
+            (0x20, 1) => Control::NoData(None),
+            // SET_FEATURE, CLEAR_FEATURE of a port
+            (0x23, 3) | (0x23, 1) => {
+                let Some(i) = port else {
+                    return Control::Stall;
+                };
+                self.port_feature(i, request == 3, value);
+                Control::NoData(None)
+            }
+            _ => {
+                self.note(format!("hub: request {s:02x?} not supported"));
+                Control::Stall
+            }
+        }
+    }
+
+    fn port_feature(&mut self, i: usize, set: bool, feature: u16) {
+        let p = &mut self.ports[i];
+        match (set, feature) {
+            // PORT_RESET
+            (true, 4) => {
+                if p.connected {
+                    p.resetting = RESET_FRAMES;
+                    p.enabled = false;
+                    if let Some(d) = &p.device {
+                        d.reset();
+                    }
+                }
+            }
+            // PORT_POWER
+            (true, 8) => p.power = true,
+            (false, 8) => {
+                p.power = false;
+                p.enabled = false;
+            }
+            // PORT_ENABLE
+            (false, 1) => p.enabled = false,
+            (false, 16) => p.c_connection = false,
+            (false, 17) => p.c_enable = false,
+            (false, 20) => p.c_reset = false,
+            _ => {}
+        }
+    }
+
+    /// The enabled port's device that has `address`.
+    fn device(&self, address: u8) -> Option<&Rp2040Port> {
+        self.ports
+            .iter()
+            .filter(|p| p.enabled)
+            .filter_map(|p| p.device.as_ref())
+            .find(|d| d.address() == address)
+    }
+}
+
+impl UsbBus for Hub {
+    fn attached(&mut self) -> bool {
+        self.vbus.load(Ordering::Relaxed)
+    }
+
+    fn reset(&mut self) {
+        self.address = 0;
+        self.configuration = 0;
+        self.control = None;
+        for p in &mut self.ports {
+            p.power = false;
+            p.enabled = false;
+            p.connected = false;
+            p.resetting = 0;
+            p.c_connection = false;
+            p.c_enable = false;
+            p.c_reset = false;
+        }
+    }
+
+    fn frame(&mut self, _frame: u16) {
+        for i in 0..self.ports.len() {
+            let p = &mut self.ports[i];
+            let connected = p.power && p.device.as_ref().is_some_and(|d| d.attached());
+            if connected != p.connected {
+                p.connected = connected;
+                p.c_connection = true;
+                if !connected && p.enabled {
+                    p.enabled = false;
+                    p.c_enable = true;
+                }
+            }
+            if p.resetting > 0 {
+                p.resetting -= 1;
+                if p.resetting == 0 {
+                    p.enabled = p.connected;
+                    p.c_reset = true;
+                }
+            }
+        }
+    }
+
+    fn setup(&mut self, address: u8, ep: u8, packet: [u8; 8]) -> Handshake {
+        if address == self.address {
+            if ep != 0 {
+                return Handshake::Stall;
+            }
+            self.control = Some(self.request(packet));
+            return Handshake::Ack;
+        }
+        match self.device(address) {
+            Some(d) => d.setup(packet),
+            None => Handshake::Timeout,
+        }
+    }
+
+    fn transact_in(&mut self, address: u8, ep: u8) -> Handshake {
+        if address != self.address {
+            return match self.device(address) {
+                Some(d) => d.transact_in(ep),
+                None => Handshake::Timeout,
+            };
+        }
+        match ep {
+            0 => match self.control.as_mut() {
+                Some(Control::In(data, sent, data1)) => {
+                    let n = (data.len() - *sent).min(MPS0);
+                    let chunk = data[*sent..*sent + n].to_vec();
+                    *sent += n;
+                    let pid = *data1;
+                    *data1 = !*data1;
+                    Handshake::Data(chunk, pid)
+                }
+                // the status stage of a request without data
+                Some(Control::NoData(address)) => {
+                    if let Some(a) = *address {
+                        self.address = a;
+                    }
+                    self.control = None;
+                    Handshake::Data(Vec::new(), true)
+                }
+                Some(Control::Stall) | None => Handshake::Stall,
+            },
+            1 if self.configuration != 0 => {
+                // a bit per port that changed, from bit 1
+                let bitmap = self
+                    .ports
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, p)| p.changed())
+                    .fold(0u8, |b, (i, _)| b | (1 << (i + 1)));
+                if bitmap == 0 {
+                    return Handshake::Nak;
+                }
+                let pid = self.interrupt_data1;
+                self.interrupt_data1 = !pid;
+                Handshake::Data(vec![bitmap], pid)
+            }
+            _ => Handshake::Stall,
+        }
+    }
+
+    fn transact_out(&mut self, address: u8, ep: u8, data: &[u8], data1: bool) -> Handshake {
+        if address != self.address {
+            return match self.device(address) {
+                Some(d) => d.transact_out(ep, data, data1),
+                None => Handshake::Timeout,
+            };
+        }
+        match self.control {
+            // the status stage of a request with IN data
+            Some(Control::In(..)) => {
+                self.control = None;
+                Handshake::Ack
+            }
+            Some(Control::Stall) => Handshake::Stall,
+            _ => Handshake::Ack,
+        }
+    }
+}
