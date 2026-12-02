@@ -1,0 +1,34 @@
+[package]
+name = "nebula-cb"
+version = "0.1.0"
+edition = "2024"
+description = "Nebula control board firmware (STM32H743): hashboards over USB, a Stratum V1 pool over Ethernet"
+
+[dependencies]
+cortex-m = { version = "0.7.7", features = ["inline-asm", "critical-section-single-core"] }
+cortex-m-rt = "0.7.7"
+defmt = "1.2"
+defmt-rtt = "1.3"
+# USB host is on embassy's main branch only: every embassy crate from the same revision
+embassy-executor = { git = "https://github.com/embassy-rs/embassy", rev = "82332cc74d6fb18ed0403cb2226557b404403412", features = ["platform-cortex-m", "executor-thread", "executor-interrupt", "defmt"] }
+embassy-futures = { git = "https://github.com/embassy-rs/embassy", rev = "82332cc74d6fb18ed0403cb2226557b404403412" }
+embassy-net = { git = "https://github.com/embassy-rs/embassy", rev = "82332cc74d6fb18ed0403cb2226557b404403412", features = ["defmt", "tcp", "dhcpv4", "dns", "medium-ethernet", "ipv4"] }
+embassy-stm32 = { git = "https://github.com/embassy-rs/embassy", rev = "82332cc74d6fb18ed0403cb2226557b404403412", features = ["defmt", "stm32h743zi", "time-driver-any", "memory-x", "unstable-pac", "usb-host"] }
+embassy-sync = { git = "https://github.com/embassy-rs/embassy", rev = "82332cc74d6fb18ed0403cb2226557b404403412", features = ["defmt"] }
+embassy-time = { git = "https://github.com/embassy-rs/embassy", rev = "82332cc74d6fb18ed0403cb2226557b404403412", features = ["defmt", "defmt-timestamp-uptime"] }
+embassy-usb = { git = "https://github.com/embassy-rs/embassy", rev = "82332cc74d6fb18ed0403cb2226557b404403412", features = ["defmt"] }
+embassy-usb-driver = { git = "https://github.com/embassy-rs/embassy", rev = "82332cc74d6fb18ed0403cb2226557b404403412", features = ["defmt"] }
+embedded-io-async = "0.7"
+heapless = "0.9"
+nebula-hicd = { path = "../nebula-hicd", features = ["defmt"] }
+nebula-host = { path = "../nebula-host", features = ["defmt"] }
+panic-probe = { version = "1.0", features = ["print-defmt"] }
+static_cell = "2.1.1"
+stratum-v1 = { version = "0.5.0", features = ["defmt"] }
+
+[profile.release]
+debug = 2
+lto = true
+opt-level = "s"
+codegen-units = 1
+incremental = false
