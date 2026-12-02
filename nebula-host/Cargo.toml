@@ -1,0 +1,17 @@
+[package]
+name = "nebula-host"
+version = "0.1.0"
+edition = "2024"
+description = "The control board's side of the Nebula hashboard link: frames, a session per hashboard, shares"
+
+[dependencies]
+defmt = { version = "1.2", optional = true }
+heapless = "0.9"
+nebula-hicd = { path = "../nebula-hicd" }
+postcard = "1.2"
+postcard-rpc = { git = "https://github.com/jamesmunns/postcard-rpc", rev = "2469ebc614108ac2ab68d923d50c8da4c9f3e91d" }
+serde = { version = "1.0", default-features = false, features = ["derive"] }
+sha2 = { version = "0.10", default-features = false }
+
+[features]
+defmt = ["dep:defmt", "nebula-hicd/defmt"]
