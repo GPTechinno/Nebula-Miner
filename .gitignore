@@ -1,2 +1,3 @@
 **/target/
-nebula-hicd/Cargo.lock
+*icd/Cargo.lock
+**/*-backups

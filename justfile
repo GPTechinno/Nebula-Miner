@@ -7,4 +7,4 @@ install:
 run:
     poststation-cli proxy -s E6616408435A6429 -p picoboot/reset -m {}
     sleep 3
-    cd nebula-hm && cargo run
+    cd nebula-hb-emberone && cargo run --release
