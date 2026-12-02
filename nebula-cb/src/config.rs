@@ -40,8 +40,8 @@ pub const fn chain_config(version_mask: u32) -> ChainConfig {
     }
 }
 
-/// Hashboards driven at once.
-pub const MAX_BOARDS: usize = 6;
+/// Hashboards driven at once: a seven-port hub, two host channels each.
+pub const MAX_BOARDS: usize = 7;
 /// A new job for each board this often, ms (a chain of twelve BM1362 rolling
 /// 16 version bits takes about 85 s to go through one).
 pub const JOB_INTERVAL_MS: u64 = 30_000;
