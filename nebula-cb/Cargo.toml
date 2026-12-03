@@ -10,16 +10,16 @@ cortex-m = { version = "0.7.7", features = ["inline-asm", "critical-section-sing
 cortex-m-rt = "0.7.7"
 defmt = "1.2"
 defmt-rtt = "1.3"
-# USB host is on embassy's main branch only, plus the ZLP and the H7's host channels of the
-# `otg-host-zlp-and-channels` branch of the local checkout: every embassy crate from it
-embassy-executor = { path = "../../upstream/embassy/embassy-executor", features = ["platform-cortex-m", "executor-thread", "executor-interrupt", "defmt"] }
-embassy-futures = { path = "../../upstream/embassy/embassy-futures" }
-embassy-net = { path = "../../upstream/embassy/embassy-net", features = ["defmt", "tcp", "dhcpv4", "dns", "medium-ethernet", "ipv4"] }
-embassy-stm32 = { path = "../../upstream/embassy/embassy-stm32", features = ["defmt", "stm32h743zi", "time-driver-any", "memory-x", "unstable-pac", "usb-host"] }
-embassy-sync = { path = "../../upstream/embassy/embassy-sync", features = ["defmt"] }
-embassy-time = { path = "../../upstream/embassy/embassy-time", features = ["defmt", "defmt-timestamp-uptime"] }
-embassy-usb = { path = "../../upstream/embassy/embassy-usb", features = ["defmt"] }
-embassy-usb-driver = { path = "../../upstream/embassy/embassy-usb-driver", features = ["defmt"] }
+# USB host is on embassy's main branch only, plus the ZLP and the H7's host channels
+# (embassy-rs/embassy#7718, #7719): every embassy crate from their branch of the fork
+embassy-executor = { git = "https://github.com/Georges760/embassy", branch = "otg-host-zlp-and-channels", features = ["platform-cortex-m", "executor-thread", "executor-interrupt", "defmt"] }
+embassy-futures = { git = "https://github.com/Georges760/embassy", branch = "otg-host-zlp-and-channels" }
+embassy-net = { git = "https://github.com/Georges760/embassy", branch = "otg-host-zlp-and-channels", features = ["defmt", "tcp", "dhcpv4", "dns", "medium-ethernet", "ipv4"] }
+embassy-stm32 = { git = "https://github.com/Georges760/embassy", branch = "otg-host-zlp-and-channels", features = ["defmt", "stm32h743zi", "time-driver-any", "memory-x", "unstable-pac", "usb-host"] }
+embassy-sync = { git = "https://github.com/Georges760/embassy", branch = "otg-host-zlp-and-channels", features = ["defmt"] }
+embassy-time = { git = "https://github.com/Georges760/embassy", branch = "otg-host-zlp-and-channels", features = ["defmt", "defmt-timestamp-uptime"] }
+embassy-usb = { git = "https://github.com/Georges760/embassy", branch = "otg-host-zlp-and-channels", features = ["defmt"] }
+embassy-usb-driver = { git = "https://github.com/Georges760/embassy", branch = "otg-host-zlp-and-channels", features = ["defmt"] }
 embedded-io-async = "0.7"
 heapless = "0.9"
 nebula-hicd = { path = "../nebula-hicd", features = ["defmt"] }

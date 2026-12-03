@@ -324,6 +324,7 @@ dependencies = [
 [[package]]
 name = "embassy-crypto"
 version = "0.1.0"
+source = "git+https://github.com/Georges760/embassy?branch=otg-host-zlp-and-channels#104a727876774ab8e3dd6e3a9b0525266168eef8"
 dependencies = [
  "defmt 1.2.0",
  "unitrait",
@@ -332,6 +333,7 @@ dependencies = [
 [[package]]
 name = "embassy-embedded-hal"
 version = "0.6.0"
+source = "git+https://github.com/Georges760/embassy?branch=otg-host-zlp-and-channels#104a727876774ab8e3dd6e3a9b0525266168eef8"
 dependencies = [
  "defmt 1.2.0",
  "embassy-futures",
@@ -347,6 +349,7 @@ dependencies = [
 [[package]]
 name = "embassy-executor"
 version = "0.10.0"
+source = "git+https://github.com/Georges760/embassy?branch=otg-host-zlp-and-channels#104a727876774ab8e3dd6e3a9b0525266168eef8"
 dependencies = [
  "cordyceps",
  "cortex-m",
@@ -361,6 +364,7 @@ dependencies = [
 [[package]]
 name = "embassy-executor-macros"
 version = "0.8.0"
+source = "git+https://github.com/Georges760/embassy?branch=otg-host-zlp-and-channels#104a727876774ab8e3dd6e3a9b0525266168eef8"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -370,6 +374,7 @@ dependencies = [
 [[package]]
 name = "embassy-executor-timer-queue"
 version = "0.1.1"
+source = "git+https://github.com/Georges760/embassy?branch=otg-host-zlp-and-channels#104a727876774ab8e3dd6e3a9b0525266168eef8"
 dependencies = [
  "unitrait",
 ]
@@ -377,10 +382,12 @@ dependencies = [
 [[package]]
 name = "embassy-futures"
 version = "0.1.2"
+source = "git+https://github.com/Georges760/embassy?branch=otg-host-zlp-and-channels#104a727876774ab8e3dd6e3a9b0525266168eef8"
 
 [[package]]
 name = "embassy-hal-internal"
 version = "0.5.0"
+source = "git+https://github.com/Georges760/embassy?branch=otg-host-zlp-and-channels#104a727876774ab8e3dd6e3a9b0525266168eef8"
 dependencies = [
  "cortex-m",
  "critical-section",
@@ -390,6 +397,7 @@ dependencies = [
 [[package]]
 name = "embassy-net"
 version = "0.9.1"
+source = "git+https://github.com/Georges760/embassy?branch=otg-host-zlp-and-channels#104a727876774ab8e3dd6e3a9b0525266168eef8"
 dependencies = [
  "defmt 1.2.0",
  "document-features",
@@ -404,6 +412,7 @@ dependencies = [
 [[package]]
 name = "embassy-net-driver-channel"
 version = "0.4.0"
+source = "git+https://github.com/Georges760/embassy?branch=otg-host-zlp-and-channels#104a727876774ab8e3dd6e3a9b0525266168eef8"
 dependencies = [
  "embassy-sync",
  "xarxa-driver",
@@ -412,6 +421,7 @@ dependencies = [
 [[package]]
 name = "embassy-ptp-driver"
 version = "0.1.0"
+source = "git+https://github.com/Georges760/embassy?branch=otg-host-zlp-and-channels#104a727876774ab8e3dd6e3a9b0525266168eef8"
 dependencies = [
  "defmt 1.2.0",
 ]
@@ -419,6 +429,7 @@ dependencies = [
 [[package]]
 name = "embassy-stm32"
 version = "0.6.0"
+source = "git+https://github.com/Georges760/embassy?branch=otg-host-zlp-and-channels#104a727876774ab8e3dd6e3a9b0525266168eef8"
 dependencies = [
  "aligned",
  "bitflags 2.13.2",
@@ -463,6 +474,7 @@ dependencies = [
 [[package]]
 name = "embassy-sync"
 version = "0.8.0"
+source = "git+https://github.com/Georges760/embassy?branch=otg-host-zlp-and-channels#104a727876774ab8e3dd6e3a9b0525266168eef8"
 dependencies = [
  "critical-section",
  "defmt 1.2.0",
@@ -476,6 +488,7 @@ dependencies = [
 [[package]]
 name = "embassy-time"
 version = "0.5.1"
+source = "git+https://github.com/Georges760/embassy?branch=otg-host-zlp-and-channels#104a727876774ab8e3dd6e3a9b0525266168eef8"
 dependencies = [
  "critical-section",
  "defmt 1.2.0",
@@ -490,6 +503,7 @@ dependencies = [
 [[package]]
 name = "embassy-time-driver"
 version = "0.2.2"
+source = "git+https://github.com/Georges760/embassy?branch=otg-host-zlp-and-channels#104a727876774ab8e3dd6e3a9b0525266168eef8"
 dependencies = [
  "document-features",
 ]
@@ -497,6 +511,7 @@ dependencies = [
 [[package]]
 name = "embassy-time-queue-utils"
 version = "0.3.2"
+source = "git+https://github.com/Georges760/embassy?branch=otg-host-zlp-and-channels#104a727876774ab8e3dd6e3a9b0525266168eef8"
 dependencies = [
  "embassy-executor-timer-queue",
  "heapless 0.9.4",
@@ -505,6 +520,7 @@ dependencies = [
 [[package]]
 name = "embassy-usb"
 version = "0.6.0"
+source = "git+https://github.com/Georges760/embassy?branch=otg-host-zlp-and-channels#104a727876774ab8e3dd6e3a9b0525266168eef8"
 dependencies = [
  "aligned",
  "bitflags 2.13.2",
@@ -524,6 +540,7 @@ dependencies = [
 [[package]]
 name = "embassy-usb-driver"
 version = "0.3.0"
+source = "git+https://github.com/Georges760/embassy?branch=otg-host-zlp-and-channels#104a727876774ab8e3dd6e3a9b0525266168eef8"
 dependencies = [
  "defmt 1.2.0",
 ]
@@ -531,6 +548,7 @@ dependencies = [
 [[package]]
 name = "embassy-usb-synopsys-otg"
 version = "0.4.0"
+source = "git+https://github.com/Georges760/embassy?branch=otg-host-zlp-and-channels#104a727876774ab8e3dd6e3a9b0525266168eef8"
 dependencies = [
  "critical-section",
  "defmt 1.2.0",
@@ -1175,7 +1193,7 @@ dependencies = [
 [[package]]
 name = "stm32-metapac"
 version = "21.0.0"
-source = "git+https://github.com/embassy-rs/stm32-data-generated?tag=stm32-data-d4df745504a784fac85e0ef10ff548c8d1579f57#0dfd4f66bfcf9645ef04e3c74a8afe6e2db68b43"
+source = "git+https://github.com/embassy-rs/stm32-data-generated?tag=stm32-data-d32131af463b089f215c54a6a488987a7a44fa69#05b24bca41cad2ec29e7879cc3904d84f9986aba"
 dependencies = [
  "cortex-m",
  "cortex-m-rt",
