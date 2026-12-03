@@ -2,6 +2,7 @@
 name = "nebula-cb-emu"
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-or-later"
 description = "The Nebula control board emulated: a NUCLEO-H743ZI2 on stm32h7-rax running nebula-cb, emberOne/00 hashboards behind a USB hub, a network to a pool"
 
 [dependencies]

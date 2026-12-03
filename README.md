@@ -67,3 +67,8 @@ chips take `--easy-bits` and `--budget` (hashes per slice, 200 by default) as in
 `nebula-hb-emberone-emu`. `--quiet` hides the hashboards' logs, `--trace-net` prints the TCP segments.
 Two boards for 60 s: the hub and both boards enumerated, their chains started after 25 s, about
 21,000 shares accepted by the pool (all but the few of a job made stale by a new block).
+
+## License
+
+The crates of this repository are licensed under the GNU General Public License, version 3 or
+(at your option) any later version (`GPL-3.0-or-later`); see `LICENSE`.

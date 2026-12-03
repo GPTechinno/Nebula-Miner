@@ -2,6 +2,7 @@
 name = "nebula-cb"
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-or-later"
 description = "Nebula control board firmware (STM32H743): hashboards over USB, a Stratum V1 pool over Ethernet"
 
 [dependencies]

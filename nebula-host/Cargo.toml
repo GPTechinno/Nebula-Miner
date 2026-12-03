@@ -2,6 +2,7 @@
 name = "nebula-host"
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-or-later"
 description = "The control board's side of the Nebula hashboard link: frames, a session per hashboard, shares"
 
 [dependencies]

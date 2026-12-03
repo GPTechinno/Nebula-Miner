@@ -2,6 +2,7 @@
 name = "nebula-hicd"
 version = "0.2.0"
 edition = "2024"
+license = "GPL-3.0-or-later"
 
 [dependencies]
 postcard-rpc = { git = "https://github.com/jamesmunns/postcard-rpc", rev = "2469ebc614108ac2ab68d923d50c8da4c9f3e91d" }
