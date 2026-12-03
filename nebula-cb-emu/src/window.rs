@@ -11,14 +11,13 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use blit::NodeTarget;
-use blit_desktop::{Application, Config, EventLoopProxy, Scope};
+use blit_desktop::{Application, Config, DesktopContext, EventLoopProxy, TaskScope};
 use blit_gui::color::Color;
 use blit_gui::image::ImageHandle;
 use blit_gui::rectangle::Rectangle;
 use blit_gui::style::{Border, BorderRadius};
 use blit_gui::text::{Text, TextStyle};
-use blit_gui_widgets::layout::{Align, Sizing, flex};
+use blit_gui_widget::layout::{Align, Sizing, flex};
 use nebula_hb_emberone_emu::gui::{
     self, ACCENT, At, BACKGROUND, BAD, Ctx, GOOD, LogPane, MUTED, PANEL, TEXT, Ui, board_card,
     button, glow, text,
@@ -266,10 +265,10 @@ fn shape<L: blit::Layout<Ctx>>(
     color: Color,
     radius: f32,
 ) {
+    let id = board.id();
     board
-        .child()
         .place(
-            NodeTarget::Parent,
+            id,
             At {
                 x,
                 y,
@@ -280,7 +279,7 @@ fn shape<L: blit::Layout<Ctx>>(
         .insert(
             Rectangle::new()
                 .background(color)
-                .radius(BorderRadius::uniform(radius)),
+                .radius(BorderRadius::all(radius)),
         );
 }
 
@@ -292,10 +291,10 @@ fn label<L: blit::Layout<Ctx>>(
     size: f32,
     color: Color,
 ) {
+    let id = board.id();
     board
-        .child()
         .place(
-            NodeTarget::Parent,
+            id,
             At {
                 x,
                 y,
@@ -323,7 +322,7 @@ fn nucleo(ui: Ui<'_>, snap: &Snapshot) {
         Rectangle::new()
             .background(BOARD_WHITE)
             .border(Border::solid(1.5, Color::rgb(0xb9, 0xb9, 0xb0)))
-            .radius(BorderRadius::uniform(8.0)),
+            .radius(BorderRadius::all(8.0)),
     );
     // the ST-LINK V3E and its USB connector, the debugger, a part apart
     shape(
@@ -424,8 +423,9 @@ fn leds_meaning(leds: [bool; 3]) -> (&'static str, Color) {
 impl Application for App {
     type Input = Wake;
     type Graphics = blit_desktop::cpu::Backend;
+    type Context = Ctx;
 
-    fn new(proxy: EventLoopProxy<Wake>, _: Scope<Self>, ctx: &mut Ctx) -> Self {
+    fn new(proxy: EventLoopProxy<Wake>, _: TaskScope<Self>, ctx: &mut Ctx) -> Self {
         let picture = gui::board_picture(ctx);
         let (o, pool) = HANDOFF.lock().unwrap().take().expect("emulator handoff");
         let session = start(o, pool, move || {
@@ -539,7 +539,7 @@ impl Application for App {
                 pool.insert(
                     Rectangle::new()
                         .background(PANEL)
-                        .radius(BorderRadius::uniform(8.0)),
+                        .radius(BorderRadius::all(8.0)),
                 );
                 pool.child()
                     .build(|ui: Ui<'_>| text(ui, "Test pool", 16.0, ACCENT));
@@ -634,7 +634,7 @@ impl Application for App {
             logs.insert(
                 Rectangle::new()
                     .background(PANEL)
-                    .radius(BorderRadius::uniform(8.0)),
+                    .radius(BorderRadius::all(8.0)),
             );
             let mut head = logs
                 .child()
@@ -662,11 +662,10 @@ impl Application for App {
                 .filter(|(source, _)| filter.shows(*source))
                 .map(|(_, line)| line.as_str())
                 .collect();
-            let count = snap.log_count;
             let pane = &mut self.logs;
             logs.child()
                 .item(flex::item().grow())
-                .build(|ui: Ui<'_>| pane.build(ui, shown.iter().copied(), count));
+                .build(|ui: Ui<'_>| pane.build(ui, &shown));
         }
         if let Some(session) = SESSION.lock().unwrap().as_ref() {
             if reset {
@@ -693,7 +692,7 @@ pub fn run(o: Options, pool: Option<Arc<Mutex<Stats>>>) {
         title: "Nebula miner emulator".into(),
         width: (LEFT_WIDTH + LOGS_WIDTH + 3.0 * GAP) as u32,
         height: (NUCLEO.1 + 40.0 + rows as f32 * (SIDE + 190.0 + GAP) + 3.0 * GAP) as u32,
-        graphics: gui::graphics(),
+        context: DesktopContext::new(gui::graphics()),
     })
     .expect("window");
     if let Some(session) = SESSION.lock().unwrap().take() {

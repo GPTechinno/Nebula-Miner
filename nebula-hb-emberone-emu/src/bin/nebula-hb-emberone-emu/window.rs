@@ -9,12 +9,12 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use blit_desktop::{Application, Config, EventLoopProxy, Scope};
+use blit_desktop::{Application, Config, DesktopContext, EventLoopProxy, TaskScope};
 use blit_gui::color::Color;
 use blit_gui::image::ImageHandle;
 use blit_gui::rectangle::Rectangle;
 use blit_gui::style::BorderRadius;
-use blit_gui_widgets::layout::{Align, Sizing, flex};
+use blit_gui_widget::layout::{Align, Sizing, flex};
 use nebula_hb_emberone_emu::gui::{
     self, ACCENT, BACKGROUND, BAD, Ctx, GOOD, LogPane, MUTED, PANEL, TEXT, Ui, board_card, button,
     text,
@@ -206,8 +206,9 @@ fn host_notes(h: &HostView) -> Vec<(String, Color)> {
 impl Application for App {
     type Input = Wake;
     type Graphics = blit_desktop::cpu::Backend;
+    type Context = Ctx;
 
-    fn new(proxy: EventLoopProxy<Wake>, _: Scope<Self>, ctx: &mut Ctx) -> Self {
+    fn new(proxy: EventLoopProxy<Wake>, _: TaskScope<Self>, ctx: &mut Ctx) -> Self {
         let picture = gui::board_picture(ctx);
         let o = HANDOFF.lock().unwrap().take().expect("emulator handoff");
         let session = start(o, move || {
@@ -266,7 +267,7 @@ impl Application for App {
             side_panel.insert(
                 Rectangle::new()
                     .background(PANEL)
-                    .radius(BorderRadius::uniform(8.0)),
+                    .radius(BorderRadius::all(8.0)),
             );
             side_panel
                 .child()
@@ -311,13 +312,12 @@ impl Application for App {
             side_panel
                 .child()
                 .build(|ui: Ui<'_>| text(ui, "Logs", 14.0, ACCENT));
-            let lines = snap.logs.iter().map(String::as_str);
-            let count = snap.log_count;
+            let lines: Vec<&str> = snap.logs.iter().map(String::as_str).collect();
             let logs = &mut self.logs;
             side_panel
                 .child()
                 .item(flex::item().grow())
-                .build(|ui: Ui<'_>| logs.build(ui, lines, count));
+                .build(|ui: Ui<'_>| logs.build(ui, &lines));
         }
         if let Some(session) = SESSION.lock().unwrap().as_ref() {
             if pause {
@@ -344,7 +344,7 @@ pub fn run(o: Options) {
         title: "emberOne/00 emulator".into(),
         width: (cards_width + SIDE_WIDTH + 2.0 * GAP) as u32,
         height: (rows as f32 * (card_height + GAP) + GAP).max(700.0) as u32,
-        graphics: gui::graphics(),
+        context: DesktopContext::new(gui::graphics()),
     })
     .expect("window");
     if let Some(session) = SESSION.lock().unwrap().take() {
