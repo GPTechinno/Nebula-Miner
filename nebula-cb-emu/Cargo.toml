@@ -10,10 +10,10 @@ defmt-decoder = "1.2"
 esp32s3-rax = { git = "https://github.com/GPTechinno/esp32s3-rax", branch = "main" }
 goblin = "0.10"
 nebula-hb-emberone-emu = { path = "../nebula-hb-emberone-emu" }
-rp2040-rax = { path = "../../emulator/rp2040-rax" }
+rp2040-rax = { git = "https://github.com/GPTechinno/rp2040-rax", branch = "main" }
 serde_json = "1"
 sha2 = "0.10"
-stm32h7-rax = { path = "../../emulator/stm32h7-rax" }
+stm32h7-rax = { git = "https://github.com/GPTechinno/stm32h7-rax", branch = "main" }
 
 [profile.release]
 debug = 1

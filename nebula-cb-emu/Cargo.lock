@@ -1180,6 +1180,7 @@ dependencies = [
 [[package]]
 name = "rp2040-rax"
 version = "0.1.0"
+source = "git+https://github.com/GPTechinno/rp2040-rax?branch=main#a790f8fddc63a5dfe0c37aef4d91619b9a54a116"
 dependencies = [
  "goblin",
  "rax 0.1.0 (git+https://github.com/Georges760/rax?branch=feat%2Fcortex-m-blocks)",
@@ -1377,6 +1378,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 [[package]]
 name = "stm32h7-rax"
 version = "0.1.0"
+source = "git+https://github.com/GPTechinno/stm32h7-rax?branch=main#160a5b7bd79faad9ba070103ad5ea759da6b0cbe"
 dependencies = [
  "goblin",
  "rax 0.1.0 (git+https://github.com/Georges760/rax?branch=feat%2Fcortex-m-blocks)",

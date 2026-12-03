@@ -1041,6 +1041,7 @@ dependencies = [
 [[package]]
 name = "rp2040-rax"
 version = "0.1.0"
+source = "git+https://github.com/GPTechinno/rp2040-rax?branch=main#a790f8fddc63a5dfe0c37aef4d91619b9a54a116"
 dependencies = [
  "goblin",
  "rax",
