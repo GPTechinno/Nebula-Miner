@@ -9,7 +9,7 @@ description = "The Nebula miner emulated, in a window: a NUCLEO-H743ZI2 on stm32
 
 [dependencies]
 # the network around the board: a router with DHCP, DNS and NAT to the host's sockets
-esp32s3-rax = { git = "https://github.com/GPTechinno/esp32s3-rax", branch = "main" }
+emu-net = { git = "https://github.com/GPTechinno/emu-net", branch = "main" }
 nebula-hb-emberone-emu = { path = "../nebula-hb-emberone-emu" }
 rp2040-rax = { git = "https://github.com/GPTechinno/rp2040-rax", branch = "main" }
 serde_json = "1"

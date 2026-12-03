@@ -9,8 +9,8 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use esp32s3_rax::machine::TICK_HZ;
-use esp32s3_rax::net::nat::{Router, RouterConfig};
+use emu_net::TICK_HZ;
+use emu_net::nat::{Router, RouterConfig};
 use nebula_hb_emberone_emu::logs::Logs;
 use stm32h7_rax::devices::otg::UsbBus;
 use stm32h7_rax::devices::rcc::{RESET_IWDG1, RESET_SOFTWARE};
