@@ -1,4 +1,4 @@
-# bitaxeNebula
+# nebula-miner
 
 A miner made of a control board and USB hashboards: the control board (an STM32H7) talks to
 the pool over Ethernet and drives its hashboards over USB, through hubs, with
