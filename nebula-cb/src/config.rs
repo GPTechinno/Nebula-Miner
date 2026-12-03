@@ -10,6 +10,17 @@ const fn or(value: Option<&'static str>, default: &'static str) -> &'static str 
     }
 }
 
+const fn parse_u32(s: &str) -> u32 {
+    let b = s.as_bytes();
+    let mut v: u32 = 0;
+    let mut i = 0;
+    while i < b.len() {
+        v = v * 10 + (b[i] - b'0') as u32;
+        i += 1;
+    }
+    v
+}
+
 const fn parse_u16(s: &str) -> u16 {
     let b = s.as_bytes();
     let mut v: u16 = 0;
@@ -23,6 +34,14 @@ const fn parse_u16(s: &str) -> u16 {
 
 pub const POOL_HOST: &str = or(option_env!("POOL_HOST"), "public-pool.io");
 pub const POOL_PORT: u16 = parse_u16(or(option_env!("POOL_PORT"), "21496"));
+
+/// The HSE's frequency, Hz: the ST-LINK's MCO, 8 MHz unless its firmware was
+/// set to another (6.25 MHz on some boards).
+pub const HSE_HZ: u32 = parse_u32(or(option_env!("HSE_HZ"), "8000000"));
+const _: () = assert!(
+    HSE_HZ == 8_000_000 || HSE_HZ == 6_250_000,
+    "HSE_HZ: 8000000 or 6250000"
+);
 /// The pool's user: usually a payout address and a worker name.
 pub const POOL_USER: &str = or(option_env!("POOL_USER"), "nebula");
 pub const POOL_PASS: &str = or(option_env!("POOL_PASS"), "x");

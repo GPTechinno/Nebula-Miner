@@ -29,7 +29,11 @@ cd nebula-cb && POOL_USER=<address>.<worker> cargo build --release    # cargo ru
 ```
 
 `nebula-cb` takes its pool from the environment at build time: `POOL_HOST` (default
-`public-pool.io`), `POOL_PORT` (21496), `POOL_USER`, `POOL_PASS` (`x`).
+`public-pool.io`), `POOL_PORT` (21496), `POOL_USER`, `POOL_PASS` (`x`); and the HSE's frequency,
+`HSE_HZ`: the ST-LINK's MCO, 8 MHz by default (8000000), but its firmware can set another, and
+some give 6.25 MHz (6250000), which leaves the USB host's clock at 37.5 MHz if built for 8: no
+device answers then. On a NUCLEO-H743ZI2, CN13's VBUS needs SB77 fitted (PD10 to the power
+switch), and its data lines SB21 and SB22.
 
 ## The emulator
 

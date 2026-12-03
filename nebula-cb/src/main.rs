@@ -3,7 +3,8 @@
 //! behind a hub, mining for a Stratum V1 pool over its Ethernet port.
 //!
 //! The pool comes from the environment at build time: `POOL_HOST`,
-//! `POOL_PORT`, `POOL_USER` (the payout address and worker), `POOL_PASS`.
+//! `POOL_PORT`, `POOL_USER` (the payout address and worker), `POOL_PASS`;
+//! and the ST-LINK's clock, `HSE_HZ` (8 MHz by default).
 
 #![no_std]
 #![no_main]
@@ -45,21 +46,39 @@ type Device = Ethernet<'static, ETH, GenericPhy<Sma<'static, ETH_SMA>>>;
 /// The level of PD10 that turns CN13's VBUS switch on.
 const VBUS_ON: Level = Level::Low;
 
-/// 400 MHz from the ST-LINK's 8 MHz (HSE bypass); the USB's 48 MHz from
-/// PLL3, crystal accurate as a host's frame timing needs; the RNG on the
-/// HSI48.
+/// 400 MHz from the ST-LINK's clock (HSE bypass, [`config::HSE_HZ`]); the
+/// USB's 48 MHz from PLL3, crystal accurate as a host's frame timing needs;
+/// the RNG on the HSI48.
 fn rcc() -> embassy_stm32::Config {
     use embassy_stm32::rcc::*;
+    // PLL1's VCO at 800 MHz; PLL3's at 192 MHz from 4 MHz, or at 240 MHz
+    // from 1.25 MHz
+    let (pll1_prediv, pll1_mul, pll3_prediv, pll3_mul, pll3_divq) = match config::HSE_HZ {
+        6_250_000 => (
+            PllPreDiv::Div1,
+            PllMul::Mul128,
+            PllPreDiv::Div5,
+            PllMul::Mul192,
+            PllDiv::Div5,
+        ),
+        _ => (
+            PllPreDiv::Div4,
+            PllMul::Mul400,
+            PllPreDiv::Div2,
+            PllMul::Mul48,
+            PllDiv::Div4,
+        ),
+    };
     let mut config = embassy_stm32::Config::default();
     config.rcc.hse = Some(Hse {
-        freq: Hertz(8_000_000),
+        freq: Hertz(config::HSE_HZ),
         mode: HseMode::Bypass,
     });
     config.rcc.hsi48 = Some(Default::default());
     config.rcc.pll1 = Some(Pll {
         source: PllSource::Hse,
-        prediv: PllPreDiv::Div4,
-        mul: PllMul::Mul400,
+        prediv: pll1_prediv,
+        mul: pll1_mul,
         fracn: None,
         divp: Some(PllDiv::Div2),
         divq: None,
@@ -67,11 +86,11 @@ fn rcc() -> embassy_stm32::Config {
     });
     config.rcc.pll3 = Some(Pll {
         source: PllSource::Hse,
-        prediv: PllPreDiv::Div2,
-        mul: PllMul::Mul48,
+        prediv: pll3_prediv,
+        mul: pll3_mul,
         fracn: None,
         divp: None,
-        divq: Some(PllDiv::Div4),
+        divq: Some(pll3_divq),
         divr: None,
     });
     config.rcc.sys = Sysclk::Pll1P;
