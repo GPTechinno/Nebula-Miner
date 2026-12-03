@@ -17,7 +17,7 @@ blit-ui = "0.1"
 blit-desktop = { version = "0.1", default-features = false, features = ["cpu"] }
 blit-gui = "0.1"
 blit-gui-widget = "0.1"
-blit-text-parley = "0.1"
+blit-text-parley = { version = "0.1", default-features = false }
 
 [profile.release]
 debug = 1
