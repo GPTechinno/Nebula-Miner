@@ -377,15 +377,13 @@ impl LogPane {
         let mut pane = ui.layout(flex::column().gap(4.0));
         {
             let mut viewport = pane.child().item(flex::item().grow()).clip(0.0).layout(());
+            let height = viewport.area().map_or(0.0, |area| area.height);
             let mut rows = ScrollList::new(&mut self.list)
                 .count(count)
                 .scroll_speed(2.0)
                 .minimum_thumb_extent(24.0)
                 .begin(viewport.child());
-            let mut last = 0;
-            // rows come in any order: the list fills a view at its end upward
             while let Some((index, row)) = rows.next() {
-                last = last.max(index);
                 let line = lines[index];
                 let color = if line.contains("ERROR") || line.contains("share rejected") {
                     BAD
@@ -407,7 +405,11 @@ impl LogPane {
                 );
             }
             rows.scrollbar(track, thumb);
-            self.following = count == 0 || last + 1 >= count;
+            // the list builds rows beyond the view: whether the last line is in view
+            // comes from the view's position
+            let (first, within) = self.list.position();
+            self.following =
+                first as f32 * LOG_LINE + within + height >= (count as f32 - 0.5) * LOG_LINE;
         }
         // the bar's content is the longest line, invisible: its width is what
         // there is to scroll
