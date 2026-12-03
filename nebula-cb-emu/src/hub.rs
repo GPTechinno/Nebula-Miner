@@ -5,7 +5,8 @@
 //! configuration, status) and the hub class's (hub descriptor, hub and port
 //! status, port features), and reports its ports' changes on its interrupt
 //! endpoint. A port's reset lasts 10 frames. Transactions to another address
-//! go to the device of an enabled port that has it.
+//! go to the device of an enabled port that has it. A device is on its port
+//! while it is plugged in ([`Plugs`]) and its pull-up is on.
 
 use std::sync::{
     Arc, Mutex,
@@ -18,6 +19,14 @@ use stm32h7_rax::devices::otg::{Handshake, UsbBus};
 const MPS0: usize = 64;
 /// Frames a port reset lasts.
 const RESET_FRAMES: u8 = 10;
+
+/// Whether each port's cable is plugged in, set by the board's user.
+pub type Plugs = Arc<[AtomicBool]>;
+
+/// Every one of `n` ports plugged in.
+pub fn plugs(n: usize) -> Plugs {
+    (0..n).map(|_| AtomicBool::new(true)).collect()
+}
 
 /// An RP2040's USB device, as a bus reaches it.
 pub struct Rp2040Port(pub Arc<Mutex<Rp2040Peripherals>>);
@@ -69,11 +78,14 @@ pub struct Direct {
     pub device: Rp2040Port,
     /// VBUS is on.
     pub vbus: Arc<AtomicBool>,
+    pub plugs: Plugs,
 }
 
 impl UsbBus for Direct {
     fn attached(&mut self) -> bool {
-        self.vbus.load(Ordering::Relaxed) && self.device.attached()
+        self.vbus.load(Ordering::Relaxed)
+            && self.plugs[0].load(Ordering::Relaxed)
+            && self.device.attached()
     }
 
     fn reset(&mut self) {
@@ -170,11 +182,12 @@ pub struct Hub {
     interrupt_data1: bool,
     /// VBUS is on.
     pub vbus: Arc<AtomicBool>,
+    plugs: Plugs,
     pub notes: Arc<Mutex<Vec<String>>>,
 }
 
 impl Hub {
-    pub fn new(devices: Vec<Rp2040Port>, vbus: Arc<AtomicBool>) -> Self {
+    pub fn new(devices: Vec<Rp2040Port>, vbus: Arc<AtomicBool>, plugs: Plugs) -> Self {
         assert!(devices.len() <= 7, "seven ports at most");
         Self {
             address: 0,
@@ -189,6 +202,7 @@ impl Hub {
             control: None,
             interrupt_data1: false,
             vbus,
+            plugs,
             notes: Default::default(),
         }
     }
@@ -344,8 +358,9 @@ impl UsbBus for Hub {
 
     fn frame(&mut self, _frame: u16) {
         for i in 0..self.ports.len() {
+            let plugged = self.plugs.get(i).is_some_and(|p| p.load(Ordering::Relaxed));
             let p = &mut self.ports[i];
-            let connected = p.power && p.device.as_ref().is_some_and(|d| d.attached());
+            let connected = plugged && p.power && p.device.as_ref().is_some_and(|d| d.attached());
             if connected != p.connected {
                 p.connected = connected;
                 p.c_connection = true;

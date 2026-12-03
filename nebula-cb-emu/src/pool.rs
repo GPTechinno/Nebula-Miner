@@ -19,11 +19,18 @@ const MASK: u32 = 0x1fff_e000;
 const NBITS: u32 = 0x1703_a30c;
 const EXTRANONCE2_SIZE: usize = 4;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Stats {
     pub accepted: u64,
     pub rejected: u64,
     pub best: f64,
+    /// The share difficulty the pool sets.
+    pub difficulty: f64,
+    /// The client connected, and the worker it authorized.
+    pub client: Option<String>,
+    pub worker: Option<String>,
+    /// Jobs sent to the client.
+    pub jobs: u64,
     pub lines: Vec<String>,
 }
 
@@ -109,18 +116,22 @@ pub fn start(
     job_every: Duration,
 ) -> std::io::Result<Arc<Mutex<Stats>>> {
     let listener = TcpListener::bind(("127.0.0.1", port))?;
-    let stats = Arc::new(Mutex::new(Stats::default()));
+    let stats = Arc::new(Mutex::new(Stats {
+        difficulty: pool_difficulty,
+        ..Stats::default()
+    }));
     let shared = stats.clone();
     thread::spawn(move || {
         for (n, stream) in listener.incoming().flatten().enumerate() {
             let stats = shared.clone();
             thread::spawn(move || {
-                if let Err(e) = session(stream, n as u32, pool_difficulty, job_every, &stats) {
-                    stats
-                        .lock()
-                        .unwrap()
-                        .lines
-                        .push(format!("pool: session ended: {e}"));
+                let ended = session(stream, n as u32, pool_difficulty, job_every, &stats);
+                let mut s = stats.lock().unwrap();
+                s.client = None;
+                s.worker = None;
+                match ended {
+                    Ok(()) => s.lines.push("pool: client gone".into()),
+                    Err(e) => s.lines.push(format!("pool: session ended: {e}")),
                 }
             });
         }
@@ -142,7 +153,9 @@ fn session(
     stats: &Mutex<Stats>,
 ) -> std::io::Result<()> {
     let note = |s: String| stats.lock().unwrap().lines.push(s);
-    note(format!("pool: client {} connected", stream.peer_addr()?));
+    let peer = stream.peer_addr()?.to_string();
+    note(format!("pool: client {peer} connected"));
+    stats.lock().unwrap().client = Some(peer);
     stream.set_read_timeout(Some(Duration::from_millis(200)))?;
     let mut writer = stream.try_clone()?;
     let mut reader = BufReader::new(stream);
@@ -157,6 +170,7 @@ fn session(
             // every job a new block: the jobs before are stale
             send(&mut writer, &notify(&j, true))?;
             note(format!("pool: job {}", j.id));
+            stats.lock().unwrap().jobs += 1;
             jobs.push(j);
             next_job = Instant::now() + job_every;
         }
@@ -198,10 +212,9 @@ fn session(
                     &mut writer,
                     &json!({"id": null, "method": "mining.set_difficulty", "params": [pool_difficulty]}),
                 )?;
-                note(format!(
-                    "pool: {} authorized",
-                    params.first().and_then(Value::as_str).unwrap_or("?")
-                ));
+                let worker = params.first().and_then(Value::as_str).unwrap_or("?");
+                note(format!("pool: {worker} authorized"));
+                stats.lock().unwrap().worker = Some(worker.to_string());
                 authorized = true;
             }
             "mining.submit" => {

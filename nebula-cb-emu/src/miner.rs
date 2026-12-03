@@ -1,0 +1,203 @@
+//! The whole miner: the NUCLEO and the hashboards on its USB port, run in turn
+//! by slices of virtual time; what each logged, and what the window shows.
+
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
+
+use nebula_hb_emberone_emu::{
+    emberone::EmberOne,
+    logs::Logs,
+    view::{BoardView, Viewer},
+};
+use rp2040_rax::rom_image;
+use stm32h7_rax::devices::otg::UsbBus;
+
+use crate::{
+    Options,
+    hub::{Direct, Hub, Plugs, Rp2040Port, plugs},
+    nucleo::Nucleo,
+    pool::Stats,
+};
+
+const PS_PER_US: u64 = 1_000_000;
+pub const PS_PER_MS: u64 = 1_000 * PS_PER_US;
+/// The boards run in turn, this long each.
+pub const SLICE_PS: u64 = 100 * PS_PER_US;
+
+/// Who logged a line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// The control board, and the emulation around it.
+    Cb,
+    /// A hashboard.
+    Hb(usize),
+    Pool,
+}
+
+pub struct Line {
+    pub source: Source,
+    pub text: String,
+}
+
+/// A hashboard as the window shows it.
+#[derive(Clone, Debug, Default)]
+pub struct PortView {
+    pub board: BoardView,
+    pub plugged: bool,
+    /// Its USB address, 0 before the control board gives it one.
+    pub address: u8,
+}
+
+pub struct Miner {
+    pub nucleo: Nucleo,
+    pub boards: Vec<EmberOne>,
+    hb_logs: Vec<Logs>,
+    viewers: Vec<Viewer>,
+    pool: Option<Arc<Mutex<Stats>>>,
+    pub plugs: Plugs,
+    /// The boards are on the root port, without a hub.
+    pub direct: bool,
+    leds: [bool; 3],
+}
+
+impl Miner {
+    /// The miner of `o`, its control board on `pool`.
+    pub fn new(o: &Options, pool: Option<Arc<Mutex<Stats>>>) -> Result<Self, String> {
+        let read = |path: &str| std::fs::read(path).map_err(|e| format!("{path}: {e}"));
+        let cb_elf = read(&o.cb)?;
+        let hb_elf = read(&o.hb)?;
+        let rom = rom_image(&read(&o.rom)?)?;
+        let mut boards = Vec::new();
+        let mut hb_logs = Vec::new();
+        for b in 0..o.boards {
+            let mut board = EmberOne::new(rom.clone(), &hb_elf, 0xE661_3852_832A_4F00 + b as u64)?;
+            board.chip.set_fast(o.fast);
+            board.chain.easy_bits = o.easy_bits;
+            board.chain.hash_budget = o.budget;
+            board.chip.periph().usb.external_host = true;
+            boards.push(board);
+            hb_logs.push(Logs::new(&hb_elf)?);
+        }
+        let vbus = Arc::new(AtomicBool::new(false));
+        let plugs = plugs(o.boards);
+        let devices: Vec<Rp2040Port> = boards
+            .iter()
+            .map(|b| Rp2040Port(b.chip.periph_handle()))
+            .collect();
+        let mut notes = None;
+        let bus: Box<dyn UsbBus> = if o.direct {
+            let device = devices.into_iter().next().ok_or("--direct needs a board")?;
+            Box::new(Direct {
+                device,
+                vbus: vbus.clone(),
+                plugs: plugs.clone(),
+            })
+        } else {
+            let hub = Hub::new(devices, vbus.clone(), plugs.clone());
+            notes = Some(hub.notes.clone());
+            Box::new(hub)
+        };
+        let mut nucleo = Nucleo::new(&cb_elf, bus, vbus)?;
+        nucleo.machine.set_fast(o.fast);
+        nucleo.bus_notes = notes;
+        nucleo.trace_net = o.trace_net;
+        Ok(Self {
+            nucleo,
+            viewers: boards.iter().map(|_| Viewer::default()).collect(),
+            boards,
+            hb_logs,
+            pool,
+            plugs,
+            direct: o.direct,
+            leds: [false; 3],
+        })
+    }
+
+    /// Virtual time, ps.
+    pub fn now(&self) -> u64 {
+        self.nucleo.machine.now()
+    }
+
+    /// Runs one slice: the control board, then each hashboard.
+    pub fn step(&mut self, out: &mut Vec<Line>) -> Result<(), String> {
+        let o = self.nucleo.run(SLICE_PS);
+        let t = self.now() as f64 / PS_PER_MS as f64;
+        let line = |source, text| Line { source, text };
+        for l in o.lines {
+            out.push(line(Source::Cb, format!("{t:>10.3} ms  [cb] {l}")));
+        }
+        if let Some(e) = o.event {
+            return Err(format!("the control board stopped: {e:?}"));
+        }
+        if self.nucleo.leds != self.leds {
+            self.leds = self.nucleo.leds;
+            let lit: Vec<&str> = ["green", "yellow", "red"]
+                .iter()
+                .zip(self.leds)
+                .filter(|(_, l)| *l)
+                .map(|(n, _)| *n)
+                .collect();
+            let lit = if lit.is_empty() {
+                "off".into()
+            } else {
+                lit.join(" ")
+            };
+            out.push(line(Source::Cb, format!("{t:>10.3} ms  [cb] LEDs: {lit}")));
+        }
+        for (b, (board, logs)) in self.boards.iter_mut().zip(&mut self.hb_logs).enumerate() {
+            if let Some(e) = board.run_for(SLICE_PS) {
+                return Err(format!("hashboard {b} stopped: {e:?}"));
+            }
+            let bytes = logs
+                .rtt()
+                .map(|a| board.chip.rtt_read(a, 0))
+                .unwrap_or_default();
+            for l in logs.decode(&bytes) {
+                out.push(line(Source::Hb(b), format!("{t:>10.3} ms  [hb{b}] {l}")));
+            }
+            for l in board.chip.periph().usb.take_notes() {
+                out.push(line(Source::Hb(b), format!("{t:>10.3} ms  [hb{b}] {l}")));
+            }
+        }
+        if let Some(stats) = &self.pool {
+            for l in stats.lock().unwrap().lines.drain(..) {
+                out.push(line(Source::Pool, format!("{t:>10.3} ms  {l}")));
+            }
+        }
+        Ok(())
+    }
+
+    /// Plugs hashboard `b`'s cable in, or out.
+    pub fn plug(&self, b: usize, plugged: bool) {
+        if let Some(p) = self.plugs.get(b) {
+            p.store(plugged, Ordering::Relaxed);
+        }
+    }
+
+    /// What each hashboard shows.
+    pub fn views(&mut self) -> Vec<PortView> {
+        self.boards
+            .iter()
+            .zip(&mut self.viewers)
+            .zip(self.plugs.iter())
+            .map(|((board, viewer), plugged)| PortView {
+                board: viewer.view(board),
+                plugged: plugged.load(Ordering::Relaxed),
+                address: board.chip.periph().usb.dev.address(),
+            })
+            .collect()
+    }
+
+    /// The pool's counts, without its lines.
+    pub fn pool(&self) -> Option<Stats> {
+        self.pool.as_ref().map(|s| {
+            let s = s.lock().unwrap();
+            Stats {
+                lines: Vec::new(),
+                ..s.clone()
+            }
+        })
+    }
+}

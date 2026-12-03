@@ -5,7 +5,8 @@ use defmt_decoder::{DecodeError, StreamDecoder, Table};
 
 pub struct Logs {
     rtt: Option<u32>,
-    decoder: Option<Box<dyn StreamDecoder + Send + Sync + 'static>>,
+    table: &'static Table,
+    decoder: Box<dyn StreamDecoder + Send + Sync + 'static>,
 }
 
 /// The address of the RTT control block in the ELF.
@@ -26,8 +27,14 @@ impl Logs {
         };
         Ok(Self {
             rtt: rtt_address(elf),
-            decoder: Some(table.new_stream_decoder()),
+            table,
+            decoder: table.new_stream_decoder(),
         })
+    }
+
+    /// Forgets what is left of a frame: the firmware starts again.
+    pub fn restart(&mut self) {
+        self.decoder = self.table.new_stream_decoder();
     }
 
     /// The address of the RTT control block.
@@ -38,9 +45,7 @@ impl Logs {
     /// Decodes the frames in `bytes` into log lines.
     pub fn decode(&mut self, bytes: &[u8]) -> Vec<String> {
         let mut lines = Vec::new();
-        let Some(decoder) = self.decoder.as_mut() else {
-            return lines;
-        };
+        let decoder = &mut self.decoder;
         decoder.received(bytes);
         loop {
             match decoder.decode() {

@@ -2,7 +2,8 @@
 //! (GPIO8 to the chain, GPIO9 from it), their reset on GPIO11 (active low),
 //! the TPS546D24A that supplies them at 0x24 with its enable on GPIO0, the
 //! chips' I/O supply enabled by GPIO18, a TMP1075 at 0x4A and a TMP451 at
-//! 0x49 (a chip's diode on its remote channel), all on I2C1 (GPIO14 and 15).
+//! 0x49 (a chip's diode on its remote channel), all on I2C1 (GPIO14 and 15),
+//! and an SK6812 on GPIO1.
 //!
 //! The chips come out of reset with their reset high, their I/O supply on
 //! and their core supply within reach of its setting. Their power heats the
@@ -13,11 +14,13 @@ use rp2040_rax::{Config, Event, Rp2040, devices::Peripherals};
 use crate::{
     bm13xx::Chain,
     devices::{Shared, Tmp451, Tmp1075, Tps546},
+    ws2812::Ws2812,
 };
 
 pub const ASIC_CNT: usize = 12;
 
 const PIN_PWR_EN: u32 = 0;
+const PIN_LED: u32 = 1;
 const PIN_RESETN: u32 = 11;
 const PIN_IO_PWR_EN: u32 = 18;
 const ASIC_UART: usize = 1;
@@ -47,6 +50,7 @@ pub struct EmberOne {
     pub trace_uart: bool,
     /// Lines of trace since the last take.
     pub trace: Vec<String>,
+    led: Ws2812,
 }
 
 impl EmberOne {
@@ -66,6 +70,7 @@ impl EmberOne {
             bus.insert(0x24, Box::new(tps.clone()));
             bus.insert(0x4a, Box::new(tmp1075.clone()));
             bus.insert(0x49, Box::new(tmp451.clone()));
+            p.io.watch(1 << PIN_LED);
         }
         Ok(EmberOne {
             chip,
@@ -79,6 +84,7 @@ impl EmberOne {
             last: 0,
             trace_uart: false,
             trace: Vec::new(),
+            led: Ws2812::default(),
         })
     }
 
@@ -89,6 +95,9 @@ impl EmberOne {
         let dt = (now - self.last) as f64 / PS_PER_S;
         self.last = now;
         let mut p = self.chip.periph();
+        for (t, levels) in p.io.take_events() {
+            self.led.edge(t, levels & (1 << PIN_LED) != 0);
+        }
         let levels = p.io.pin_levels(&p.sio);
         let high = |pin: u32| levels & (1 << pin) != 0;
 
@@ -130,6 +139,18 @@ impl EmberOne {
     /// The board's temperature and its hottest chip's, °C.
     pub fn temperatures(&self) -> (f64, f64) {
         (self.board_temp, self.chip_temp)
+    }
+
+    /// The colour the LED shows, red, green, blue (`None` before the first).
+    pub fn led(&self) -> Option<[u8; 3]> {
+        self.led.rgb
+    }
+
+    /// The regulator's input and output, V, and its output current, A.
+    pub fn power(&self) -> (f64, f64, f64) {
+        let tps = self.tps.lock();
+        let vout = tps.vout();
+        (tps.vin, vout, if vout > 0.0 { tps.iout } else { 0.0 })
     }
 }
 

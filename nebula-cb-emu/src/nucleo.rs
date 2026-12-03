@@ -2,7 +2,7 @@
 //! the LAN8742A on the Ethernet's MDIO and a router behind it (DHCP, DNS,
 //! NAT to the host's sockets; the host is 10.0.2.2), the USB OTG FS port
 //! (CN13) with what the board plugs in, its VBUS switch on PD10 (low: on),
-//! the three user LEDs (green PB0, yellow PE1, red PB14).
+//! the three user LEDs (green PB0, yellow PE1, red PB14), the RESET button.
 
 use std::sync::{
     Arc, Mutex,
@@ -11,10 +11,12 @@ use std::sync::{
 
 use esp32s3_rax::machine::TICK_HZ;
 use esp32s3_rax::net::nat::{Router, RouterConfig};
+use nebula_hb_emberone_emu::logs::Logs;
 use stm32h7_rax::devices::otg::UsbBus;
+use stm32h7_rax::devices::rcc::{RESET_IWDG1, RESET_SOFTWARE};
 use stm32h7_rax::machine::{Config, Event, Stm32h7};
 
-use crate::{logs::Logs, phy::Lan8742};
+use crate::phy::Lan8742;
 
 const HSE_HZ: u32 = 8_000_000;
 const BOOT: u32 = 0x0800_0000;
@@ -36,6 +38,8 @@ pub struct Nucleo {
     pub vbus: Arc<AtomicBool>,
     /// What the USB bus says.
     pub bus_notes: Option<Arc<Mutex<Vec<String>>>>,
+    /// The network is up: the firmware said so.
+    pub network_up: bool,
     /// Print the TCP segments to and from the board.
     pub trace_net: bool,
 }
@@ -71,6 +75,7 @@ impl Nucleo {
             leds: [false; 3],
             vbus,
             bus_notes: None,
+            network_up: false,
             trace_net: false,
         })
     }
@@ -78,6 +83,15 @@ impl Nucleo {
     /// The router's time: ticks of `TICK_HZ`.
     fn ticks(&self) -> u64 {
         (u128::from(self.machine.now()) * u128::from(TICK_HZ) / u128::from(PS_PER_S)) as u64
+    }
+
+    /// A system reset with the reset flags `flags`, as the RESET button
+    /// (B2) does with [`RESET_PIN`](stm32h7_rax::devices::rcc::RESET_PIN): the
+    /// firmware starts again, the memories keep what they hold.
+    pub fn reset(&mut self, flags: u32) {
+        self.machine.system_reset(flags);
+        self.logs.restart();
+        self.network_up = false;
     }
 
     /// Runs `duration` picoseconds of virtual time, then the board.
@@ -88,7 +102,26 @@ impl Nucleo {
         };
         if let Some(rtt) = self.logs.rtt() {
             let bytes = self.machine.rtt_read(rtt, 0);
-            out.lines.extend(self.logs.decode(&bytes));
+            for line in self.logs.decode(&bytes) {
+                if line.contains("network up") {
+                    self.network_up = true;
+                }
+                out.lines.push(line);
+            }
+        }
+        match out.event {
+            Some(Event::WatchdogReset { pc }) => {
+                out.lines
+                    .push(format!("emu: watchdog reset (pc {pc:#010x})"));
+                self.reset(RESET_IWDG1);
+                out.event = None;
+            }
+            Some(Event::SystemReset { pc }) => {
+                out.lines.push(format!("emu: system reset (pc {pc:#010x})"));
+                self.reset(RESET_SOFTWARE);
+                out.event = None;
+            }
+            _ => {}
         }
         let now = self.ticks();
         let sent = {
