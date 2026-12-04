@@ -1,7 +1,6 @@
 
 # Install requirments
 install:
-    rustup target add thumbv6m-none-eabi
     cargo install poststation-cli
 
 run:

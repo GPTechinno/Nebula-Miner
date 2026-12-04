@@ -17,11 +17,12 @@ endpoints per board, compatible with poststation).
 
 ## Building
 
-A devenv (Rust with the `thumbv6m-none-eabi` and `thumbv7em-none-eabihf` targets, probe-rs,
-picotool) is kept out of git; each crate builds from its own directory. The two emulators have
-their own, for their windows ([BLIT](https://github.com/nicoburniske/blit) 0.1 from crates.io):
-stable Rust, the Wayland and fontconfig libraries it opens, and the DejaVu fonts the windows embed
-at build time, from `NEBULA_EMU_FONT` and `NEBULA_EMU_FONT_MONO`.
+The flake's shell (`nix develop`, or direnv's `use flake`) has all of it: stable Rust from
+`rust-toolchain.toml` with the `thumbv6m-none-eabi` and `thumbv7em-none-eabihf` targets, probe-rs,
+picotool and just for the firmware; for the emulators' windows
+([BLIT](https://github.com/nicoburniske/blit) 0.1 from crates.io), the Wayland and fontconfig
+libraries they open and the DejaVu fonts they embed at build time (`NEBULA_EMU_FONT`,
+`NEBULA_EMU_FONT_MONO`). Each crate builds from its own directory.
 
 ```sh
 cd nebula-hb-emberone && cargo build --release    # then: cargo run --release (picotool, USB boot)
