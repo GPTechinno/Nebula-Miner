@@ -36,58 +36,17 @@ some give 6.25 MHz (6250000), which leaves the USB host's clock at 37.5 MHz if b
 device answers then. On a NUCLEO-H743ZI2, CN13's VBUS needs SB77 fitted (PD10 to the power
 switch), and its data lines SB21 and SB22.
 
-## The emulator
+## The emulators
 
-```sh
-cd nebula-hb-emberone-emu
-cargo run --release -- --fast --boards 4 --easy-bits 16 \
-    ../nebula-hb-emberone/target/thumbv6m-none-eabi/release/nebula-hb-emberone
-```
+- [`nebula-hb-emberone-emu`](nebula-hb-emberone-emu): emberOne/00 hashboards on `rp2040-rax`
+  running the hashboard firmware, each driven as the control board drives it, every share
+  checked.
+- [`nebula-cb-emu`](nebula-cb-emu): the whole miner, the NUCLEO-H743ZI2 on `stm32h7-rax` running
+  the control board firmware, up to seven of those hashboards on a USB hub, a router to the host
+  and a test Stratum V1 pool.
 
-opens a window with each board rendered from its KiCad project (`assets/render-board.sh`), its
-SK6812 lit in the colour the firmware sets (blue idle, yellow starting, green hashing, red error),
-what it measures (VDD, current, power, temperatures) and does (frequency, jobs, nonces), what the
-control board's side of it saw (chain started, jobs sent, shares valid and invalid), the logs, and
-PAUSE, REAL TIME (by default the boards run as fast as they can) and RESTART. `--headless` prints
-the logs and a summary instead, for `--ms` of virtual time. It boots each board through the RP2040's boot ROM (`b2.elf` of `upstream/pico-bootrom-rp2040`,
-`--rom` otherwise), starts its chain as the control board would (4.2 V, 525 MHz, ticket 256, BIP
-320's version mask; `--vdd`, `--freq`, `--ticket`), sends it a job every 5 s (`--job-ms`) and
-checks the header of each share it sends back. The emulated chips hash on the host, a few thousand
-hashes per millisecond of virtual time (`--budget`): at a ticket of 256 a nonce takes hours, so
-`--easy-bits N` has them report the hashes with N leading zero bits instead, which real chips would
-not. `--trace-uart` logs the chain's serial line. Four boards, headless: 40 s of virtual time in
-17 s, every share valid.
-
-## The whole miner emulated
-
-```sh
-cd nebula-cb
-POOL_HOST=10.0.2.2 POOL_PORT=3333 POOL_USER=bc1qemulated.cb cargo build --release --target-dir target/emu
-cd ../nebula-cb-emu
-cargo run --release -- --fast --boards 7 --easy-bits 16 \
-    ../nebula-cb/target/emu/thumbv7em-none-eabihf/release/nebula-cb \
-    ../nebula-hb-emberone/target/thumbv6m-none-eabi/release/nebula-hb-emberone
-```
-
-opens a window with the NUCLEO-H743ZI2 drawn, its three LEDs lit as the firmware sets them (green
-mining, yellow pool up without a board hashing, red no pool), its Ethernet link and CN13's VBUS;
-the control board's state, RESET, PAUSE and REAL TIME (on by default: the pool is real); the test
-pool's client and shares; each hashboard's card as in `nebula-hb-emberone-emu`, with its hub port
-and USB address and an UNPLUG (PLUG IN) button that takes its cable out of the hub (in again);
-the logs, all or by source. `--headless` prints the logs and a summary instead, for `--ms` of
-virtual time (`--quiet` hides the hashboards' logs there). It runs the control board firmware on
-an emulated NUCLEO-H743ZI2 and the hashboard firmware on up to seven emulated emberOne/00 (`--boards`) on the ports of a full-speed USB hub (`--direct`: one board
-on the root port), CN13's VBUS switched by PD10 as the firmware expects (low: on). The NUCLEO's
-Ethernet reaches a router on the host (DHCP, DNS, NAT; the host is 10.0.2.2), and a test Stratum V1
-pool listens on 127.0.0.1:3333 (`--pool-port`, `--no-pool`): BIP 310 version rolling, a difficulty
-of 1e-5 (`--pool-diff`), a new block every 60 s (`--job-s`), each share checked against the header
-it rebuilds from the coinbase and the extranonces. The boards run in turn by slices of 100 µs; the
-chips take `--easy-bits` and `--budget` (hashes per slice, 200 by default) as in
-`nebula-hb-emberone-emu`; `--trace-net` logs the TCP segments. Two boards headless for 60 s: the hub
-and both boards enumerated, their chains started after 25 s, about 21,000 shares accepted by the
-pool (all but the few of a job made stale by a new block). Seven boards: 32 s of virtual time in
-38 s, 1,226 shares accepted, none rejected; while the chips hash, about a third of real time, the
-host computing their hashes (fewer with `--budget`).
+Both open a window (BLIT) showing the boards and what they do; `--headless` prints the logs and a
+summary instead. Their READMEs show the windows and how to run them.
 
 ## License
 
