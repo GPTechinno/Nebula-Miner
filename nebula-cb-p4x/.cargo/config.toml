@@ -1,0 +1,11 @@
+[target.riscv32imafc-unknown-none-elf]
+# the image goes over the USB-C port (the USB Serial/JTAG before the firmware takes it as
+# its host port); the logs come out of UART0
+runner = "espflash flash --chip esp32p4"
+
+[build]
+rustflags = ["-C", "link-arg=-Tlinkall.x", "-C", "link-arg=-Tdefmt.x", "-C", "force-frame-pointers"]
+target = "riscv32imafc-unknown-none-elf"
+
+[env]
+DEFMT_LOG = "info"

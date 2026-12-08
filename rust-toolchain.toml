@@ -1,5 +1,5 @@
 [toolchain]
 channel = "stable"
 components = ["rustfmt", "clippy"]
-# the hashboard's RP2040 (Cortex-M0+) and the control board's STM32H7 (Cortex-M7)
-targets = ["thumbv6m-none-eabi", "thumbv7em-none-eabihf"]
+# the hashboard's RP2040 (Cortex-M0+), the control boards' STM32H7 (Cortex-M7) and ESP32-P4 (RISC-V)
+targets = ["thumbv6m-none-eabi", "thumbv7em-none-eabihf", "riscv32imafc-unknown-none-elf"]
