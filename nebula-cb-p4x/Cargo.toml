@@ -17,7 +17,9 @@ embassy-usb-driver = { version = "0.3", features = ["defmt"] }
 embedded-io-async = "0.7"
 esp-backtrace = { version = "0.21", features = ["esp32p4", "defmt", "panic-handler"] }
 esp-bootloader-esp-idf = { version = "0.7", features = ["esp32p4", "defmt"] }
-esp-hal = { version = "1.3", features = ["esp32p4", "defmt", "unstable"] }
+# embassy-time-05: its drivers' timed waits (the PHY's link polled) on embassy's timers, not
+# busy polling
+esp-hal = { version = "1.3", features = ["esp32p4", "defmt", "unstable", "embassy-time-05"] }
 # the registers esp-hal leaves alone: the full-speed PHYs' assignment
 esp32p4 = "0.5"
 # the log on UART0 (TX on GPIO37): the USB-C port, the USB Serial/JTAG's, becomes the USB host
