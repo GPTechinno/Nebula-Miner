@@ -23,11 +23,11 @@ use nebula_hb_emberone_emu::gui::{
     button, glow, text,
 };
 use nebula_hb_emberone_emu::pace::Pace;
+use nebula_test_pool::Stats;
 use stm32h7_rax::devices::rcc::RESET_PIN;
 
 use crate::Options;
 use crate::miner::{Line, Miner, PortView, Source};
-use crate::pool::Stats;
 
 const PS_PER_S: f64 = 1e12;
 /// Real time between two snapshots for the window.

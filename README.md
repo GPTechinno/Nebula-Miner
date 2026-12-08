@@ -13,6 +13,7 @@ endpoints per board, compatible with poststation).
 | `nebula-cb` | The control board firmware, for a NUCLEO-H743ZI2 (embassy `main` for its USB host, which ends an OUT transfer of whole packets with a zero-length packet and gives the H7 its 16 host channels since embassy-rs/embassy#7718 and #7726): up to seven hashboards on the OTG FS port (CN13), alone or behind a hub; a Stratum V1 pool (`stratum-v1`) over Ethernet; each board gets its own extranonce2, its nonces that meet the pool's difficulty are submitted |
 | `nebula-hb-emberone-emu` | The emberOne/00 on `rp2040-rax`: the RP2040 running the hashboard firmware, its chain of BM1362, regulator, sensors and LED; `nebula-hb-emberone-emu` runs boards against `nebula-host` sessions and checks every share, in a window |
 | `nebula-cb-emu` | The whole miner emulated, in a window: the NUCLEO-H743ZI2 on `stm32h7-rax` running `nebula-cb` (its OTG FS host, its Ethernet through a router to the host), emberOne/00 boards of `nebula-hb-emberone-emu` on a USB hub on its port, and a test Stratum V1 pool on the host that checks every share |
+| `nebula-test-pool` | The test Stratum V1 pool the control board emulators run on the host: BIP 310 version rolling, a set difficulty, a new block now and then, each share rebuilt from its job and extranonces and checked |
 | `nebula-hm1366` | A hashboard design started from the bitaxeUltra (KiCad, not finished) |
 
 ## Building

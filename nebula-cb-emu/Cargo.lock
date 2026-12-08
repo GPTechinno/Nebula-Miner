@@ -1588,9 +1588,8 @@ dependencies = [
  "blit-ui",
  "emu-net",
  "nebula-hb-emberone-emu",
+ "nebula-test-pool",
  "rp2040-rax",
- "serde_json",
- "sha2",
  "stm32h7-rax",
 ]
 
@@ -1630,6 +1629,14 @@ dependencies = [
  "postcard",
  "postcard-rpc",
  "serde",
+ "sha2",
+]
+
+[[package]]
+name = "nebula-test-pool"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
  "sha2",
 ]
 

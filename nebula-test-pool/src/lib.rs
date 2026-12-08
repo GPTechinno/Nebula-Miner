@@ -1,7 +1,8 @@
-//! A Stratum V1 pool on the host, for the emulated control board: it
-//! answers the configuration (BIP 310 version rolling), subscription and
-//! authorization, sets a difficulty, sends a new job now and then, and
-//! checks each share against the header it rebuilds.
+//! The test Stratum V1 pool the control board emulators run on the host, for
+//! the emulated control board to mine on: it answers the configuration
+//! (BIP 310 version rolling), subscription and authorization, sets a
+//! difficulty, sends a new job now and then, and checks each share against
+//! the header it rebuilds.
 
 use std::{
     io::{BufRead, BufReader, Write},

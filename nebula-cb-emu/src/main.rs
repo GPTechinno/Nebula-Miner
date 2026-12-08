@@ -14,13 +14,14 @@ mod hub;
 mod miner;
 mod nucleo;
 mod phy;
-mod pool;
 mod window;
 
 use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
+
+use nebula_test_pool as pool;
 
 use crate::miner::{Miner, PS_PER_MS, SLICE_PS, Source};
 

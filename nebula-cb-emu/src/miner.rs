@@ -11,6 +11,7 @@ use nebula_hb_emberone_emu::{
     logs::Logs,
     view::{BoardView, Viewer},
 };
+use nebula_test_pool::Stats;
 use rp2040_rax::rom_image;
 use stm32h7_rax::devices::otg::UsbBus;
 
@@ -18,7 +19,6 @@ use crate::{
     Options,
     hub::{Direct, Hub, Plugs, Rp2040Port, plugs},
     nucleo::Nucleo,
-    pool::Stats,
 };
 
 const PS_PER_US: u64 = 1_000_000;
