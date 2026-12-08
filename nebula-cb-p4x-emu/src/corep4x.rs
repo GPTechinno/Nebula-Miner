@@ -6,10 +6,11 @@
 //! PM1 power manager at 0x6E; the IP101GRI Ethernet PHY at MDIO address 1
 //! (RMII, out of reset while GPIO52 is high) and a router behind it (DHCP,
 //! DNS, NAT to the host's sockets; the host is 10.0.2.2); the 480 × 480
-//! screen; the RESET button.
+//! screen, an ST7102 panel on the MIPI DSI link (see [`crate::display`]);
+//! 32 MB of PSRAM in the chip's package; the RESET button.
 //!
 //! Not emulated yet: the USB-C host port (the full-speed OTG) with a hub and
-//! the hashboards, the MIPI DSI display.
+//! the hashboards.
 
 use std::net::Ipv4Addr;
 use std::sync::{
@@ -24,12 +25,13 @@ use esp32p4_rax::devices::usb_serial_jtag::{Chunk, Frames};
 use esp32p4_rax::{Config, Esp32p4, Event};
 use nebula_hb_emberone_emu::logs::Logs;
 
+use crate::display::{Display, DisplayState, Screen};
 use crate::m5ioe1::{self, M5ioe1, Pins};
 use crate::phy::Ip101;
 
-/// The display's side, pixels.
-pub const SCREEN_SIDE: u32 = 480;
 const PS_PER_S: u64 = 1_000_000_000_000;
+/// The PSRAM in the ESP32-P4X's package, bytes.
+const PSRAM_SIZE: usize = 32 << 20;
 /// The internal I2C bus.
 const I2C_INTERNAL: usize = 1;
 const PM1_ADDRESS: u8 = 0x6E;
@@ -38,24 +40,6 @@ const RAIL_3V3: u8 = 12;
 const USB_C_5V: u8 = 4;
 /// The PHY's RESET_N.
 const PHY_RESET: u32 = 52;
-
-/// What the display shows, RGBA row by row, and how many times it changed.
-#[derive(Clone)]
-pub struct Screen {
-    pub rgba: Arc<Vec<u8>>,
-    pub generation: u64,
-}
-
-impl Screen {
-    /// A display that shows nothing: its backlight off.
-    fn dark() -> Self {
-        let pixels = (SCREEN_SIDE * SCREEN_SIDE) as usize;
-        Self {
-            rgba: Arc::new([0, 0, 0, 0xFF].repeat(pixels)),
-            generation: 0,
-        }
-    }
-}
 
 /// UART0's byte stream, made lines: plain text up to its line feeds, defmt
 /// frames decoded.
@@ -115,7 +99,8 @@ pub struct Traffic {
 pub struct CoreP4x {
     pub chip: Esp32p4,
     log: UartLog,
-    pub screen: Screen,
+    /// The screen, its supply, reset and backlight on the M5IOE1.
+    display: Display,
     /// The M5IOE1's pins.
     ioe: Pins,
     /// The shared 3.3 V rail is on (the M5IOE1's G12).
@@ -153,23 +138,26 @@ pub struct Output {
 impl CoreP4x {
     /// The board with `elf` flashed, the chip's ROM `rom`.
     pub fn new(rom: Vec<u8>, elf: &[u8]) -> Result<Self, String> {
-        let chip = Esp32p4::new(Config::new(rom), elf)?;
+        let mut config = Config::new(rom);
+        config.psram_size = PSRAM_SIZE;
+        let chip = Esp32p4::new(config, elf)?;
         let ioe = M5ioe1::new();
         let pins = ioe.pins();
         let link = Arc::new(AtomicBool::new(false));
+        let (display, panel) = Display::new();
         {
             let mut p = chip.periph();
             p.i2c[I2C_INTERNAL].attach(m5ioe1::ADDRESS, Box::new(ioe));
             p.i2c[I2C_INTERNAL].attach(PM1_ADDRESS, Box::new(Registers::new()));
             p.emac.phy = Some(Box::new(Ip101::new(link.clone())));
+            p.dsi.attach(Box::new(panel));
         }
         // TODO(usb host): a hub (or one hashboard) on the full-speed OTG's
         // root port, the USB-C port of the board.
-        // TODO(display): the DSI host's frames into `screen`.
         Ok(Self {
             chip,
             log: UartLog::new(elf)?,
-            screen: Screen::dark(),
+            display,
             ioe: pins,
             rail_3v3: false,
             usb_c_5v: Arc::new(AtomicBool::new(false)),
@@ -193,6 +181,29 @@ impl CoreP4x {
     /// The router's time: ticks of `TICK_HZ`.
     fn ticks(&self) -> u64 {
         (u128::from(self.chip.now()) * u128::from(TICK_HZ) / u128::from(PS_PER_S)) as u64
+    }
+
+    /// The screen as the device shows it, made again from the last frame
+    /// if it changed.
+    pub fn screen(&mut self) -> &Screen {
+        self.display.screen()
+    }
+
+    /// The screen's state.
+    pub fn display(&self) -> DisplayState {
+        self.display.state()
+    }
+
+    /// The DSI link: the frames it sent, their underruns, its data lanes and
+    /// their bit rate.
+    pub fn dsi(&self) -> (u64, u64, u32, Option<u64>) {
+        let p = self.chip.periph();
+        (
+            p.dsi.frames,
+            p.dsi.underruns,
+            p.dsi.lanes(),
+            p.dsi.lane_bit_rate(),
+        )
     }
 
     /// The Ethernet's counts.
@@ -225,13 +236,15 @@ impl CoreP4x {
             event: self.chip.run_for(duration),
             ..Output::default()
         };
-        let (uart, unmodelled, sent, reset_released) = {
+        let (uart, unmodelled, sent, reset_released, frame, frame_rate) = {
             let mut p = self.chip.periph();
             (
                 p.uart[0].take_output(),
                 p.take_log(),
                 p.emac.take_tx_frames(),
                 p.gpio.level(PHY_RESET),
+                p.dsi.take_frame(),
+                p.dsi.frame_rate(),
             )
         };
         for line in self.log.feed(&uart) {
@@ -288,9 +301,9 @@ impl CoreP4x {
             );
         }
         self.network(sent, link, &mut out.lines);
+        self.display
+            .update(&self.ioe, frame, frame_rate, &mut out.lines);
         // TODO(usb host): what the bus says, as `emu:` lines.
-        // TODO(display): a new frame from the DSI host bumps
-        // `screen.generation`.
         out
     }
 
@@ -400,13 +413,6 @@ fn tcp(frame: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_dark_screen_is_opaque_black() {
-        let s = Screen::dark();
-        assert_eq!(s.rgba.len(), 480 * 480 * 4);
-        assert!(s.rgba.chunks(4).all(|p| p == [0, 0, 0, 0xFF]));
-    }
 
     #[test]
     fn a_tcp_segment_in_short() {

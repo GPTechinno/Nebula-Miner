@@ -862,7 +862,7 @@ dependencies = [
 [[package]]
 name = "esp32p4-rax"
 version = "0.1.0"
-source = "git+https://github.com/GPTechinno/esp32p4-rax?rev=29e77a135467db3dcda4b6047c3202ef1fe30870#29e77a135467db3dcda4b6047c3202ef1fe30870"
+source = "git+https://github.com/GPTechinno/esp32p4-rax?rev=1bf15b8349c1a495ac573ac07715d435cc4c2a81#1bf15b8349c1a495ac573ac07715d435cc4c2a81"
 dependencies = [
  "goblin",
  "rax",
@@ -1599,6 +1599,7 @@ dependencies = [
  "esp32p4-rax",
  "nebula-hb-emberone-emu",
  "nebula-test-pool",
+ "png",
 ]
 
 [[package]]

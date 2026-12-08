@@ -1,19 +1,22 @@
 //! The Nebula control board on an M5Stack CoreP4X emulated: its ESP32-P4 on
 //! esp32p4-rax running `nebula-cb-p4x`, its log out of UART0; the M5IOE1 and
 //! the PM1 on its internal I2C bus, the IP101GRI Ethernet PHY and a network
-//! to the host, a test Stratum V1 pool on the host.
+//! to the host, the ST7102 panel on the MIPI DSI link, a test Stratum V1
+//! pool on the host.
 //!
-//! In a window by default: the CoreP4X drawn with its 480 × 480 screen, the
-//! control board's state, the test pool, the hashboards, the logs;
-//! `--headless` prints the logs and a summary instead.
+//! In a window by default: the CoreP4X drawn with its 480 × 480 screen
+//! showing what the firmware draws, the control board's state, the test
+//! pool, the hashboards, the logs; `--headless` prints the logs and a
+//! summary instead, `--screen-png` writing the screen at the end.
 //!
 //! `nebula-cb-p4x` takes its pool at build time: build it with
 //! `POOL_HOST=10.0.2.2 POOL_PORT=<--pool-port>` for the test pool.
 //!
-//! The board's USB-C host port and its display are not emulated yet: the
-//! hashboard options are taken and kept for them.
+//! The board's USB-C host port is not emulated yet: the hashboard options
+//! are taken and kept for it.
 
 mod corep4x;
+mod display;
 mod m5ioe1;
 mod miner;
 mod phy;
@@ -46,12 +49,13 @@ pub struct Options {
     unmodelled: bool,
     realtime: bool,
     headless: bool,
+    screen_png: Option<String>,
 }
 
 fn usage() -> String {
     "usage: nebula-cb-p4x-emu [--rom FILE] [--ms N] [--realtime] [--unmodelled] [--boards N] \
      [--direct] [--easy-bits N] [--budget N] [--pool-port P | --no-pool] [--pool-diff D] \
-     [--job-s S] [--quiet] [--trace-net] [--headless] CB_ELF [HB_ELF]"
+     [--job-s S] [--quiet] [--trace-net] [--headless] [--screen-png FILE] CB_ELF [HB_ELF]"
         .into()
 }
 
@@ -77,6 +81,7 @@ fn options() -> Result<Options, String> {
         unmodelled: false,
         realtime: false,
         headless: false,
+        screen_png: None,
     };
     let mut elfs = Vec::new();
     let mut args = std::env::args().skip(1);
@@ -103,6 +108,7 @@ fn options() -> Result<Options, String> {
             "--unmodelled" => o.unmodelled = true,
             "--realtime" => o.realtime = true,
             "--headless" => o.headless = true,
+            "--screen-png" => o.screen_png = Some(value("--screen-png")?),
             "-h" | "--help" => return Err(usage()),
             path if path.starts_with("--") => return Err(usage()),
             path => elfs.push(path.to_string()),
@@ -119,6 +125,9 @@ fn options() -> Result<Options, String> {
     }
     if o.boards > 7 {
         return Err("seven hashboards at most, the hub's ports".into());
+    }
+    if o.screen_png.is_some() && !o.headless {
+        return Err("--screen-png goes with --headless".into());
     }
     Ok(o)
 }
@@ -213,6 +222,21 @@ fn main() -> Result<(), String> {
             " (--unmodelled lists them)"
         }
     );
+    let (frames, underruns, lanes, bit_rate) = board.dsi();
+    println!(
+        "Display: {}, showing {}; DSI {} frames, {} underruns, {lanes} lanes{}",
+        board.display().describe(),
+        if board.display().shows {
+            "the last frame"
+        } else {
+            "nothing"
+        },
+        frames,
+        underruns,
+        bit_rate
+            .map(|r| format!(" at {} Mb/s", r / 1_000_000))
+            .unwrap_or_default()
+    );
     let traffic = board.traffic();
     println!(
         "Ethernet: link {}, {}, {} frames sent, {} received, {} dropped",
@@ -249,6 +273,11 @@ fn main() -> Result<(), String> {
             s.rejected,
             s.best
         );
+    }
+    if let Some(path) = &o.screen_png {
+        let screen = miner.board.screen();
+        display::write_png(path, screen)?;
+        println!("the screen written to {path}");
     }
     Ok(())
 }

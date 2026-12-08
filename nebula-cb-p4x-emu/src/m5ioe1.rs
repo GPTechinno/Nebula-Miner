@@ -6,7 +6,9 @@
 //! each of its pins G1 to G14 (G1 bit 0): 0x03 the pins' mode (1 output),
 //! 0x05 their output levels, 0x07 their input levels (read only: an output
 //! reads its own level, an input what the board drives on it), 0x13 open
-//! drain (1); the others keep what is written.
+//! drain (1); PWM channel `n` at 0x1B + 2 `n` (its duty in bits 11:0, of
+//! 4095; bit 14 inverts it, bit 15 enables it), every channel's frequency
+//! at 0x25 (Hz); the others keep what is written.
 
 use std::sync::{Arc, Mutex};
 
@@ -16,8 +18,36 @@ pub const ADDRESS: u8 = 0x4F;
 const MODE: u8 = 0x03;
 const OUTPUT: u8 = 0x05;
 const INPUT: u8 = 0x07;
+const PWM_DUTY: u8 = 0x1B;
+const PWM_FREQUENCY: u8 = 0x25;
+const PWM_ENABLE: u16 = 1 << 15;
+const PWM_INVERT: u16 = 1 << 14;
+/// A PWM channel's duty when its output is always high.
+pub const PWM_FULL: u16 = 0x0FFF;
 /// G1 to G14.
 const PINS: u16 = (1 << 14) - 1;
+
+/// A PWM channel's settings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Pwm {
+    pub enabled: bool,
+    /// Its duty, of [`PWM_FULL`].
+    pub duty: u16,
+    pub inverted: bool,
+    /// Every channel's frequency, Hz.
+    pub frequency: u16,
+}
+
+impl Pwm {
+    /// The share of each period its output is high, of [`PWM_FULL`].
+    pub fn high(&self) -> u16 {
+        if self.inverted {
+            PWM_FULL - self.duty
+        } else {
+            self.duty
+        }
+    }
+}
 
 struct State {
     regs: [u8; 256],
@@ -57,11 +87,38 @@ impl State {
 pub struct Pins(Arc<Mutex<State>>);
 
 impl Pins {
+    fn state(&self) -> std::sync::MutexGuard<'_, State> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// Whether pin G`pin` (1 to 14) is an output driven high.
     pub fn driven_high(&self, pin: u8) -> bool {
-        let s = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        let bit = 1 << (pin - 1);
-        s.pair(MODE) & s.pair(OUTPUT) & bit != 0
+        let s = self.state();
+        s.pair(MODE) & s.pair(OUTPUT) & (1 << (pin - 1)) != 0
+    }
+
+    /// Whether pin G`pin` (1 to 14) is an output driven low, push-pull or
+    /// open drain.
+    pub fn driven_low(&self, pin: u8) -> bool {
+        let s = self.state();
+        s.pair(MODE) & !s.pair(OUTPUT) & (1 << (pin - 1)) != 0
+    }
+
+    /// Whether pin G`pin` (1 to 14) is an output.
+    pub fn is_output(&self, pin: u8) -> bool {
+        self.state().pair(MODE) & (1 << (pin - 1)) != 0
+    }
+
+    /// PWM channel `channel`'s settings.
+    pub fn pwm(&self, channel: u8) -> Pwm {
+        let s = self.state();
+        let duty = s.pair(PWM_DUTY + 2 * channel);
+        Pwm {
+            enabled: duty & PWM_ENABLE != 0,
+            duty: duty & PWM_FULL,
+            inverted: duty & PWM_INVERT != 0,
+            frequency: s.pair(PWM_FREQUENCY),
+        }
     }
 }
 
@@ -167,6 +224,38 @@ mod tests {
         // the input levels are read only
         write(&mut dev, &[INPUT, 0xFF, 0xFF]);
         assert_eq!(read_pair(&mut dev, INPUT), 0b11);
+    }
+
+    #[test]
+    fn an_open_drain_output_drives_low_or_lets_go() {
+        let mut dev = M5ioe1::new();
+        let pins = dev.pins();
+        assert!(!pins.driven_low(11) && !pins.is_output(11));
+        // G11 open drain, low, an output
+        write(&mut dev, &[0x13, 0x00, 0x04]);
+        write(&mut dev, &[OUTPUT, 0x00, 0x00]);
+        write(&mut dev, &[MODE, 0x00, 0x04]);
+        assert!(pins.driven_low(11));
+        // released
+        write(&mut dev, &[OUTPUT, 0x00, 0x04]);
+        assert!(!pins.driven_low(11) && pins.is_output(11));
+    }
+
+    #[test]
+    fn a_pwm_channel_has_its_duty_frequency_and_enable() {
+        let mut dev = M5ioe1::new();
+        let pins = dev.pins();
+        assert_eq!(pins.pwm(0), Pwm::default());
+        // 50 kHz; channel 0 at its full duty, enabled; channel 1 a quarter, inverted
+        write(&mut dev, &[PWM_FREQUENCY, 0x50, 0xC3]);
+        write(&mut dev, &[PWM_DUTY, 0xFF, 0x8F]);
+        write(&mut dev, &[PWM_DUTY + 2, 0x00, 0x44]);
+        let p = pins.pwm(0);
+        assert!(p.enabled && !p.inverted);
+        assert_eq!((p.duty, p.frequency, p.high()), (4095, 50_000, 4095));
+        let p = pins.pwm(1);
+        assert!(!p.enabled && p.inverted);
+        assert_eq!((p.duty, p.high()), (0x400, 4095 - 0x400));
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! The window (BLIT): the M5Stack CoreP4X drawn, its aluminium frame, its
-//! black bezel and its 480 × 480 screen at its size; the control board's
-//! state (its rails, its Ethernet), the emulation's pace and its buttons
+//! black bezel and its 480 × 480 screen at its size, showing what the
+//! firmware draws; the control board's state (its rails, its Ethernet, its
+//! display), the emulation's pace and its buttons
 //! (RESET, PAUSE, REAL TIME); the test pool; the hashboards on the USB-C host
 //! port; the logs, all or by source. The miner runs in its own thread, paced
 //! to real time by default (the pool is real).
@@ -27,7 +28,8 @@ use nebula_hb_emberone_emu::gui::{
 use nebula_hb_emberone_emu::pace::Pace;
 use nebula_test_pool::Stats;
 
-use crate::corep4x::{SCREEN_SIDE, Screen, Traffic};
+use crate::corep4x::Traffic;
+use crate::display::{DisplayState, SIDE as SCREEN_SIDE, Screen};
 use crate::miner::{Line, Miner, Source};
 use crate::{Options, not_yet};
 
@@ -85,6 +87,7 @@ struct Snapshot {
     ip: Option<Ipv4Addr>,
     network_up: bool,
     traffic: Traffic,
+    display: DisplayState,
     pool: Option<Stats>,
     logs: VecDeque<(Source, String)>,
     log_count: u64,
@@ -208,6 +211,8 @@ fn emulate(
         if last_frame.elapsed() >= REFRESH || stopped.is_some() {
             last_frame = Instant::now();
             let pool = miner.pool();
+            // the screen made again at most once a snapshot
+            let screen = miner.board.screen().clone();
             let board = &miner.board;
             let traffic = board.traffic();
             let chip = &board.chip;
@@ -236,12 +241,13 @@ fn emulate(
             s.ip = board.ip;
             s.network_up = board.network_up;
             s.traffic = traffic;
+            s.display = board.display();
             s.pool = pool;
             if s.screen
                 .as_ref()
-                .is_none_or(|shown| shown.generation != board.screen.generation)
+                .is_none_or(|shown| shown.generation != screen.generation)
             {
-                s.screen = Some(board.screen.clone());
+                s.screen = Some(screen);
             }
             s.paused = paused;
             s.realtime = realtime;
@@ -349,7 +355,8 @@ fn pool_panel(ui: Ui<'_>, pool: Option<&Stats>) {
 }
 
 /// The CoreP4X from the front: a rounded square of aluminium, a black bezel
-/// inside it, the screen in the middle (dark until the firmware lights it).
+/// inside it, the screen in the middle (dark until the firmware shows a
+/// frame and lights its backlight).
 fn corep4x(ui: Ui<'_>, screen: Option<&ImageHandle>) {
     let mut outer = ui.layout(flex::column());
     let mut device = outer
@@ -474,8 +481,9 @@ impl Application for App {
                         if snap.network_up { GOOD } else { TEXT },
                     ),
                 };
-                // TODO(usb host), TODO(display): each line tells what the
-                // board does once it is emulated
+                let display = &snap.display;
+                // TODO(usb host): the line tells what the port does once it
+                // is emulated
                 let lines = [
                     (
                         format!(
@@ -494,7 +502,16 @@ impl Application for App {
                         if snap.traffic.dropped > 0 { BAD } else { MUTED },
                     ),
                     ("USB-C host port: not emulated yet".into(), MUTED),
-                    ("Display (MIPI DSI): not emulated yet".into(), MUTED),
+                    (
+                        format!("Display: {}", display.describe()),
+                        if display.shows {
+                            GOOD
+                        } else if display.powered {
+                            TEXT
+                        } else {
+                            MUTED
+                        },
+                    ),
                 ];
                 for (line, color) in &lines {
                     state
