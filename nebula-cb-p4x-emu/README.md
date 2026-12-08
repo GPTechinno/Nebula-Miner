@@ -20,8 +20,11 @@ its MIPI DSI display come next; their places are marked in `src/corep4x.rs`, `sr
 
 ## Running
 
-In the flake's shell of the repository's root (`nix develop`, or direnv), with the control
-board's firmware built:
+From the repository's root, in its flake's shell (`nix develop`, or direnv), `just emu cb-p4x`
+builds the control board's firmware for the emulator's test pool (into its `target/emu`) and
+opens the window; extra arguments go to the emulator (`just emu cb-p4x --headless --ms 5000`).
+
+By hand, with the control board's firmware built:
 
 ```sh
 cd ../nebula-cb-p4x
