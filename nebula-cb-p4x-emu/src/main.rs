@@ -1,0 +1,209 @@
+//! The Nebula control board on an M5Stack CoreP4X emulated: its ESP32-P4 on
+//! esp32p4-rax running `nebula-cb-p4x`, its log out of UART0.
+//!
+//! In a window by default: the CoreP4X drawn with its 480 × 480 screen, the
+//! control board's state, the test pool, the hashboards, the logs;
+//! `--headless` prints the logs and a summary instead.
+//!
+//! The board's I2C devices, its Ethernet, its USB-C host port and its display
+//! are not emulated yet: the hashboard and pool options are taken and kept
+//! for them.
+
+mod corep4x;
+mod miner;
+mod window;
+
+use std::time::Instant;
+
+use nebula_hb_emberone_emu::pace::Pace;
+
+use crate::miner::{Miner, PS_PER_MS, SLICE_PS, Source};
+
+pub struct Options {
+    rom: String,
+    cb: String,
+    hb: Option<String>,
+    boards: usize,
+    direct: bool,
+    ms: u64,
+    easy_bits: Option<u32>,
+    budget: u64,
+    pool_port: Option<u16>,
+    pool_difficulty: f64,
+    job_s: u64,
+    quiet: bool,
+    trace_net: bool,
+    unmodelled: bool,
+    realtime: bool,
+    headless: bool,
+}
+
+fn usage() -> String {
+    "usage: nebula-cb-p4x-emu [--rom FILE] [--ms N] [--realtime] [--unmodelled] [--boards N] \
+     [--direct] [--easy-bits N] [--budget N] [--pool-port P | --no-pool] [--pool-diff D] \
+     [--job-s S] [--quiet] [--trace-net] [--headless] CB_ELF [HB_ELF]"
+        .into()
+}
+
+fn options() -> Result<Options, String> {
+    let mut o = Options {
+        rom: concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../upstream/qemu-espressif/pc-bios/esp32p4-rom.bin"
+        )
+        .into(),
+        cb: String::new(),
+        hb: None,
+        boards: 2,
+        direct: false,
+        ms: 60_000,
+        easy_bits: None,
+        budget: 200,
+        pool_port: Some(3333),
+        pool_difficulty: 1e-5,
+        job_s: 60,
+        quiet: false,
+        trace_net: false,
+        unmodelled: false,
+        realtime: false,
+        headless: false,
+    };
+    let mut elfs = Vec::new();
+    let mut args = std::env::args().skip(1);
+    while let Some(a) = args.next() {
+        let mut value = |name: &str| -> Result<String, String> {
+            args.next().ok_or(format!("{name} needs a value"))
+        };
+        let number = |s: String| s.parse::<u64>().map_err(|e| e.to_string());
+        match a.as_str() {
+            "--rom" => o.rom = value("--rom")?,
+            "--boards" => o.boards = number(value("--boards")?)? as usize,
+            "--direct" => o.direct = true,
+            "--ms" => o.ms = number(value("--ms")?)?,
+            "--easy-bits" => o.easy_bits = Some(number(value("--easy-bits")?)? as u32),
+            "--budget" => o.budget = number(value("--budget")?)?,
+            "--pool-port" => o.pool_port = Some(number(value("--pool-port")?)? as u16),
+            "--no-pool" => o.pool_port = None,
+            "--pool-diff" => {
+                o.pool_difficulty = value("--pool-diff")?.parse().map_err(|_| "--pool-diff D")?
+            }
+            "--job-s" => o.job_s = number(value("--job-s")?)?,
+            "--quiet" => o.quiet = true,
+            "--trace-net" => o.trace_net = true,
+            "--unmodelled" => o.unmodelled = true,
+            "--realtime" => o.realtime = true,
+            "--headless" => o.headless = true,
+            "-h" | "--help" => return Err(usage()),
+            path if path.starts_with("--") => return Err(usage()),
+            path => elfs.push(path.to_string()),
+        }
+    }
+    let mut elfs = elfs.into_iter();
+    o.cb = elfs.next().ok_or_else(usage)?;
+    o.hb = elfs.next();
+    if elfs.next().is_some() {
+        return Err(usage());
+    }
+    if o.direct {
+        o.boards = 1;
+    }
+    if o.boards > 7 {
+        return Err("seven hashboards at most, the hub's ports".into());
+    }
+    Ok(o)
+}
+
+/// What `o` asks for that the board cannot do yet, as the control board's
+/// log lines at 0 ms: the hashboards (the USB-C host port), the test pool
+/// and the network's trace (the Ethernet).
+pub fn not_yet(o: &Options) -> Vec<String> {
+    let mut later = Vec::new();
+    if let Some(hb) = &o.hb {
+        let place = if o.direct { "on the port" } else { "on a hub" };
+        let easy = o
+            .easy_bits
+            .map(|bits| format!(", {bits} easy bits"))
+            .unwrap_or_default();
+        later.push(format!(
+            "{} hashboards of {hb} ({place}{easy}, {} hashes a slice) wait for the USB-C host port",
+            o.boards, o.budget
+        ));
+    }
+    if let Some(port) = o.pool_port {
+        later.push(format!(
+            "the test pool (port {port}, difficulty {}, a block every {} s) waits for the Ethernet",
+            o.pool_difficulty, o.job_s
+        ));
+    }
+    if o.trace_net {
+        later.push("--trace-net waits for the Ethernet".into());
+    }
+    later
+        .into_iter()
+        .map(|l| format!("{:>10.3} ms  [cb] emu: not emulated yet: {l}", 0.0))
+        .collect()
+}
+
+fn main() -> Result<(), String> {
+    let o = options()?;
+    if !o.headless {
+        window::run(o);
+        return Ok(());
+    }
+    for line in not_yet(&o) {
+        println!("{line}");
+    }
+    let mut miner = Miner::new(&o)?;
+    let started = Instant::now();
+    let mut pace = Pace::new(miner.now());
+    let mut lines = Vec::new();
+    let slices = o.ms * PS_PER_MS / SLICE_PS;
+    for slice in 0..slices {
+        miner.step(&mut lines)?;
+        for line in lines.drain(..) {
+            if !(o.quiet && matches!(line.source, Source::Hb(_))) {
+                println!("{}", line.text);
+            }
+        }
+        if o.realtime {
+            std::thread::sleep(pace.ahead(miner.now()));
+        }
+        if slice > 0 && (slice * SLICE_PS).is_multiple_of(10_000 * PS_PER_MS) {
+            println!(
+                "--- {} s virtual in {:.1} s",
+                slice * SLICE_PS / (1000 * PS_PER_MS),
+                started.elapsed().as_secs_f64()
+            );
+        }
+    }
+    let host = started.elapsed().as_secs_f64();
+    let board = &miner.board;
+    let chip = &board.chip;
+    let virt = chip.now() as f64 / (1000 * PS_PER_MS) as f64;
+    println!(
+        "{virt:.1} s virtual in {host:.2} s ({:.1}x real time): control board {:.1} MIPS, asleep {:.0} %, PC {:#010x}",
+        virt / host,
+        chip.instructions as f64 / host / 1e6,
+        100.0 * chip.asleep as f64 / chip.now().max(1) as f64,
+        chip.pc()
+    );
+    println!(
+        "{} interrupts, {} exceptions, {} registers outside the SoC's models accessed{}",
+        chip.interrupts,
+        chip.exception_count,
+        board.unmodelled_registers,
+        if o.unmodelled {
+            ""
+        } else {
+            " (--unmodelled lists them)"
+        }
+    );
+    for (b, board) in miner.boards.iter().enumerate() {
+        let c = &board.chain;
+        println!(
+            "hashboard {b}: {} jobs taken by the chips, {} hashes, {} nonces found",
+            c.jobs_received, c.hashes, c.nonces_found
+        );
+    }
+    Ok(())
+}

@@ -1,0 +1,18 @@
+[package]
+name = "nebula-cb-p4x-emu"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "The Nebula control board on an M5Stack CoreP4X emulated, in a window: its ESP32-P4 on esp32p4-rax running nebula-cb-p4x"
+
+[dependencies]
+# the ESP32-P4, at a commit of its `main`
+esp32p4-rax = { git = "https://github.com/GPTechinno/esp32p4-rax", rev = "e856dd5931a7b14d60fba2815afe22af6f301500" }
+nebula-hb-emberone-emu = { path = "../nebula-hb-emberone-emu" }
+blit-ui = "0.1"
+blit-desktop = { version = "0.1", default-features = false, features = ["cpu"] }
+blit-gui = "0.1"
+blit-gui-widget = "0.1"
+
+[profile.release]
+debug = 1
