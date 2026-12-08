@@ -7,8 +7,11 @@ description = "The Nebula control board on an M5Stack CoreP4X emulated, in a win
 
 [dependencies]
 # the ESP32-P4, at a commit of its `main`
-esp32p4-rax = { git = "https://github.com/GPTechinno/esp32p4-rax", rev = "e856dd5931a7b14d60fba2815afe22af6f301500" }
+esp32p4-rax = { git = "https://github.com/GPTechinno/esp32p4-rax", rev = "29e77a135467db3dcda4b6047c3202ef1fe30870" }
+# the network around the board: a router with DHCP, DNS and NAT to the host's sockets
+emu-net = { git = "https://github.com/GPTechinno/emu-net", branch = "main" }
 nebula-hb-emberone-emu = { path = "../nebula-hb-emberone-emu" }
+nebula-test-pool = { path = "../nebula-test-pool" }
 blit-ui = "0.1"
 blit-desktop = { version = "0.1", default-features = false, features = ["cpu"] }
 blit-gui = "0.1"

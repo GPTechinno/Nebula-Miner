@@ -1,7 +1,11 @@
 //! The whole miner: the CoreP4X and the hashboards on its USB-C host port,
-//! run in turn by slices of virtual time; what each logged.
+//! run in turn by slices of virtual time; what each logged, and the test
+//! pool's lines.
+
+use std::sync::{Arc, Mutex};
 
 use nebula_hb_emberone_emu::{emberone::EmberOne, logs::Logs};
+use nebula_test_pool::Stats;
 
 use crate::{Options, corep4x::CoreP4x};
 
@@ -17,6 +21,7 @@ pub enum Source {
     Cb,
     /// A hashboard.
     Hb(usize),
+    Pool,
 }
 
 pub struct Line {
@@ -29,24 +34,27 @@ pub struct Miner {
     /// The hashboards on the USB-C host port.
     pub boards: Vec<EmberOne>,
     hb_logs: Vec<Logs>,
+    pool: Option<Arc<Mutex<Stats>>>,
 }
 
 impl Miner {
-    /// The miner of `o`.
-    pub fn new(o: &Options) -> Result<Self, String> {
+    /// The miner of `o`, its control board on `pool`.
+    pub fn new(o: &Options, pool: Option<Arc<Mutex<Stats>>>) -> Result<Self, String> {
         let read = |path: &str| std::fs::read(path).map_err(|e| format!("{path}: {e}"));
         let cb_elf = read(&o.cb)?;
         let rom = read(&o.rom)?;
         let mut board = CoreP4x::new(rom, &cb_elf)?;
         board.unmodelled = o.unmodelled;
+        board.trace_net = o.trace_net;
         // TODO(usb host): `o.boards` emberOne/00 running `o.hb` (rp2040-rax's
         // B2 boot ROM, an external host on each, `o.easy_bits` and
         // `o.budget` on their chains), on a hub's ports or alone on the
-        // port (`o.direct`).
+        // port (`o.direct`), powered by `board.usb_c_5v`.
         Ok(Self {
             board,
             boards: Vec::new(),
             hb_logs: Vec::new(),
+            pool,
         })
     }
 
@@ -81,7 +89,22 @@ impl Miner {
                 out.push(line(Source::Hb(b), format!("{t:>10.3} ms  [hb{b}] {l}")));
             }
         }
-        // TODO(ethernet): the test pool's lines, a source of their own.
+        if let Some(stats) = &self.pool {
+            for l in stats.lock().unwrap().lines.drain(..) {
+                out.push(line(Source::Pool, format!("{t:>10.3} ms  {l}")));
+            }
+        }
         Ok(())
+    }
+
+    /// The pool's counts, without its lines.
+    pub fn pool(&self) -> Option<Stats> {
+        self.pool.as_ref().map(|s| {
+            let s = s.lock().unwrap();
+            Stats {
+                lines: Vec::new(),
+                ..s.clone()
+            }
+        })
     }
 }

@@ -1,10 +1,13 @@
 //! The window (BLIT): the M5Stack CoreP4X drawn, its aluminium frame, its
 //! black bezel and its 480 × 480 screen at its size; the control board's
-//! state, the emulation's pace and its buttons (RESET, PAUSE, REAL TIME); the
-//! test pool; the hashboards on the USB-C host port; the logs, all or by
-//! source. The miner runs in its own thread, paced to real time by default.
+//! state (its rails, its Ethernet), the emulation's pace and its buttons
+//! (RESET, PAUSE, REAL TIME); the test pool; the hashboards on the USB-C host
+//! port; the logs, all or by source. The miner runs in its own thread, paced
+//! to real time by default (the pool is real).
 
 use std::collections::VecDeque;
+use std::net::Ipv4Addr;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -19,11 +22,12 @@ use blit_gui::shadow::Shadow;
 use blit_gui::style::{Border, BorderRadius, GradientStop, LinearGradient};
 use blit_gui_widget::layout::{Align, Sizing, flex};
 use nebula_hb_emberone_emu::gui::{
-    self, ACCENT, At, BACKGROUND, BAD, LogPane, MUTED, PANEL, TEXT, Ui, button, text,
+    self, ACCENT, At, BACKGROUND, BAD, GOOD, LogPane, MUTED, PANEL, TEXT, Ui, button, text,
 };
 use nebula_hb_emberone_emu::pace::Pace;
+use nebula_test_pool::Stats;
 
-use crate::corep4x::{SCREEN_SIDE, Screen};
+use crate::corep4x::{SCREEN_SIDE, Screen, Traffic};
 use crate::miner::{Line, Miner, Source};
 use crate::{Options, not_yet};
 
@@ -72,6 +76,16 @@ const LIGHT: f32 = 60.0;
 struct Snapshot {
     screen: Option<Screen>,
     cpu_mhz: u64,
+    /// The M5IOE1's rails: the shared 3.3 V, the USB-C host port's 5 V.
+    rail_3v3: bool,
+    usb_c_5v: bool,
+    /// The PHY's link, the address the router leased, the firmware's word
+    /// that its network is up, the MAC's frames.
+    link: bool,
+    ip: Option<Ipv4Addr>,
+    network_up: bool,
+    traffic: Traffic,
+    pool: Option<Stats>,
     logs: VecDeque<(Source, String)>,
     log_count: u64,
     virtual_s: f64,
@@ -111,14 +125,14 @@ impl Session {
     }
 }
 
-fn start(o: Options, wake: impl Fn() + Send + 'static) -> Session {
+fn start(o: Options, pool: Option<Arc<Mutex<Stats>>>, wake: impl Fn() + Send + 'static) -> Session {
     let snapshot = Arc::new(Mutex::new(Snapshot {
         realtime: true,
         ..Snapshot::default()
     }));
     let (commands, inbox) = channel();
     let shared = snapshot.clone();
-    let thread = std::thread::spawn(move || emulate(o, inbox, shared, wake));
+    let thread = std::thread::spawn(move || emulate(o, pool, inbox, shared, wake));
     Session {
         snapshot,
         commands,
@@ -126,8 +140,14 @@ fn start(o: Options, wake: impl Fn() + Send + 'static) -> Session {
     }
 }
 
-fn emulate(o: Options, inbox: Receiver<Command>, shared: Arc<Mutex<Snapshot>>, wake: impl Fn()) {
-    let mut miner = match Miner::new(&o) {
+fn emulate(
+    o: Options,
+    pool: Option<Arc<Mutex<Stats>>>,
+    inbox: Receiver<Command>,
+    shared: Arc<Mutex<Snapshot>>,
+    wake: impl Fn(),
+) {
+    let mut miner = match Miner::new(&o, pool) {
         Ok(miner) => miner,
         Err(e) => {
             shared.lock().unwrap().stopped = Some(e);
@@ -155,7 +175,10 @@ fn emulate(o: Options, inbox: Receiver<Command>, shared: Arc<Mutex<Snapshot>>, w
                 miner.board.reset();
                 pending.push(Line {
                     source: Source::Cb,
-                    text: "emu: RESET pressed".into(),
+                    text: format!(
+                        "{:>10.3} ms  [cb] emu: RESET pressed",
+                        miner.now() as f64 / PS_PER_S * 1e3
+                    ),
                 });
             }
             Ok(Command::Pause(on)) => {
@@ -184,7 +207,9 @@ fn emulate(o: Options, inbox: Receiver<Command>, shared: Arc<Mutex<Snapshot>>, w
         }
         if last_frame.elapsed() >= REFRESH || stopped.is_some() {
             last_frame = Instant::now();
+            let pool = miner.pool();
             let board = &miner.board;
+            let traffic = board.traffic();
             let chip = &board.chip;
             let cpu = chip.periph().freqs().cpu;
             let mut s = shared.lock().unwrap();
@@ -205,6 +230,13 @@ fn emulate(o: Options, inbox: Receiver<Command>, shared: Arc<Mutex<Snapshot>>, w
             s.virtual_s = chip.now() as f64 / PS_PER_S;
             s.asleep = chip.asleep as f64 / chip.now().max(1) as f64;
             s.cpu_mhz = cpu / 1_000_000;
+            s.rail_3v3 = board.rail_3v3;
+            s.usb_c_5v = board.usb_c_5v.load(Ordering::Relaxed);
+            s.link = board.link.load(Ordering::Relaxed);
+            s.ip = board.ip;
+            s.network_up = board.network_up;
+            s.traffic = traffic;
+            s.pool = pool;
             if s.screen
                 .as_ref()
                 .is_none_or(|shown| shown.generation != board.screen.generation)
@@ -226,6 +258,7 @@ enum Filter {
     All,
     ControlBoard,
     Hashboards,
+    Pool,
 }
 
 impl Filter {
@@ -234,6 +267,7 @@ impl Filter {
             Filter::All => true,
             Filter::ControlBoard => source == Source::Cb,
             Filter::Hashboards => matches!(source, Source::Hb(_)),
+            Filter::Pool => source == Source::Pool,
         }
     }
 }
@@ -241,7 +275,10 @@ impl Filter {
 /// Wakes the window after each snapshot.
 pub struct Wake;
 
-static HANDOFF: Mutex<Option<Options>> = Mutex::new(None);
+/// What [`run`] hands to the window: the options and the pool.
+type Handoff = (Options, Option<Arc<Mutex<Stats>>>);
+
+static HANDOFF: Mutex<Option<Handoff>> = Mutex::new(None);
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
 
 struct App {
@@ -250,8 +287,6 @@ struct App {
     filter: Filter,
     /// The screen's picture, and the generation of the screen it shows.
     screen: Option<(u64, ImageHandle)>,
-    /// The test pool's port and difficulty.
-    pool: Option<(u16, f64)>,
 }
 
 /// A layer of the drawing at `x`, `y`, `w` by `h`, out of its parent's flow.
@@ -261,6 +296,55 @@ fn at((x, y, width, height): (f32, f32, f32, f32)) -> At {
         y,
         width,
         height,
+    }
+}
+
+/// The test pool's panel: its client and the worker it authorized, the
+/// shares it accepted and rejected, the best one and the difficulty it sets,
+/// the jobs it sent; `None` when there is no pool.
+fn pool_panel(ui: Ui<'_>, pool: Option<&Stats>) {
+    let mut panel = ui.layout(flex::column().gap(6.0)).pad(10.0);
+    panel.insert(
+        Rectangle::new()
+            .background(PANEL)
+            .radius(BorderRadius::all(8.0)),
+    );
+    panel
+        .child()
+        .build(|ui: Ui<'_>| text(ui, "Test pool", 16.0, ACCENT));
+    let lines: Vec<(String, Color)> = match pool {
+        None => vec![("none (--no-pool)".into(), MUTED)],
+        Some(p) => vec![
+            (
+                match (&p.client, &p.worker) {
+                    (Some(_), Some(w)) => format!("{w} authorized"),
+                    (Some(c), None) => format!("{c} connected"),
+                    _ => "no client".into(),
+                },
+                if p.worker.is_some() { GOOD } else { MUTED },
+            ),
+            (
+                format!("{} shares accepted", p.accepted),
+                if p.accepted > 0 { GOOD } else { TEXT },
+            ),
+            (
+                format!("{} rejected", p.rejected),
+                if p.rejected > 0 { BAD } else { TEXT },
+            ),
+            (
+                format!("best {:.3e}, set {:.0e}", p.best, p.difficulty),
+                TEXT,
+            ),
+            (
+                format!("{} job{} sent", p.jobs, if p.jobs == 1 { "" } else { "s" }),
+                MUTED,
+            ),
+        ],
+    };
+    for (line, color) in &lines {
+        panel
+            .child()
+            .build(|ui: Ui<'_>| text(ui, line, 12.5, *color));
     }
 }
 
@@ -317,9 +401,8 @@ impl Application for App {
     type Context = gui::Ctx;
 
     fn new(proxy: EventLoopProxy<Wake>, _: TaskScope<Self>, _: &mut gui::Ctx) -> Self {
-        let o = HANDOFF.lock().unwrap().take().expect("emulator handoff");
-        let pool = o.pool_port.map(|port| (port, o.pool_difficulty));
-        let session = start(o, move || {
+        let (o, pool) = HANDOFF.lock().unwrap().take().expect("emulator handoff");
+        let session = start(o, pool, move || {
             let _ = proxy.send_event(Wake);
         });
         let snapshot = session.snapshot.clone();
@@ -329,7 +412,6 @@ impl Application for App {
             logs: LogPane::default(),
             filter: Filter::All,
             screen: None,
-            pool,
         }
     }
 
@@ -383,17 +465,41 @@ impl Application for App {
                 state
                     .child()
                     .build(|ui: Ui<'_>| text(ui, &chip, 12.5, TEXT));
-                // TODO(i2c), TODO(ethernet), TODO(usb host), TODO(display):
-                // each line tells what the board does once it is emulated
-                for line in [
-                    "I2C1: M5IOE1, PM1 not emulated yet",
-                    "Ethernet (IP101GRI): not emulated yet",
-                    "USB-C host port: not emulated yet",
-                    "Display (MIPI DSI): not emulated yet",
-                ] {
+                let on_off = |on: bool| if on { "on" } else { "off" };
+                let ethernet = match (snap.link, snap.ip) {
+                    (false, _) => ("Ethernet (IP101GRI): link down".to_string(), MUTED),
+                    (true, None) => ("Ethernet: link up, no lease yet".to_string(), TEXT),
+                    (true, Some(ip)) => (
+                        format!("Ethernet: link up, {ip} by DHCP"),
+                        if snap.network_up { GOOD } else { TEXT },
+                    ),
+                };
+                // TODO(usb host), TODO(display): each line tells what the
+                // board does once it is emulated
+                let lines = [
+                    (
+                        format!(
+                            "Rails (M5IOE1): 3.3 V {}, USB-C 5 V {}",
+                            on_off(snap.rail_3v3),
+                            on_off(snap.usb_c_5v)
+                        ),
+                        if snap.rail_3v3 { TEXT } else { MUTED },
+                    ),
+                    ethernet,
+                    (
+                        format!(
+                            "frames: {} out, {} in, {} dropped",
+                            snap.traffic.sent, snap.traffic.received, snap.traffic.dropped
+                        ),
+                        if snap.traffic.dropped > 0 { BAD } else { MUTED },
+                    ),
+                    ("USB-C host port: not emulated yet".into(), MUTED),
+                    ("Display (MIPI DSI): not emulated yet".into(), MUTED),
+                ];
+                for (line, color) in &lines {
                     state
                         .child()
-                        .build(|ui: Ui<'_>| text(ui, line, 12.5, MUTED));
+                        .build(|ui: Ui<'_>| text(ui, line, 12.5, *color));
                 }
                 let pace = [
                     format!(
@@ -432,31 +538,10 @@ impl Application for App {
                     .build(|ui: Ui<'_>| button(ui, "REAL TIME", snap.realtime));
             }
             // the pool
-            {
-                let mut pool = column
-                    .child()
-                    .item(flex::item().width(Sizing::fixed(STATE_WIDTH)))
-                    .layout(flex::column().gap(6.0))
-                    .pad(10.0);
-                pool.insert(
-                    Rectangle::new()
-                        .background(PANEL)
-                        .radius(BorderRadius::all(8.0)),
-                );
-                pool.child()
-                    .build(|ui: Ui<'_>| text(ui, "Test pool", 16.0, ACCENT));
-                // TODO(ethernet): the test pool's client and shares
-                let lines: Vec<String> = match self.pool {
-                    None => vec!["none (--no-pool)".into()],
-                    Some((port, difficulty)) => vec![
-                        format!("port {port}, difficulty {difficulty:.0e}"),
-                        "waits for the board's Ethernet".into(),
-                    ],
-                };
-                for line in &lines {
-                    pool.child().build(|ui: Ui<'_>| text(ui, line, 12.5, MUTED));
-                }
-            }
+            column
+                .child()
+                .item(flex::item().width(Sizing::fixed(STATE_WIDTH)))
+                .build(|ui: Ui<'_>| pool_panel(ui, snap.pool.as_ref()));
         }
         // TODO(usb host): each hashboard's card (`gui::board_card`), its place
         // on the hub and its USB address, PER_ROW a row
@@ -497,6 +582,7 @@ impl Application for App {
                 ("ALL", Filter::All),
                 ("CONTROL BOARD", Filter::ControlBoard),
                 ("HASHBOARDS", Filter::Hashboards),
+                ("POOL", Filter::Pool),
             ] {
                 if head
                     .child()
@@ -532,9 +618,9 @@ impl Application for App {
     }
 }
 
-/// Opens the window with the miner of `o` running, until it closes.
-pub fn run(o: Options) {
-    *HANDOFF.lock().unwrap() = Some(o);
+/// Opens the window with the miner of `o` running on `pool`, until it closes.
+pub fn run(o: Options, pool: Option<Arc<Mutex<Stats>>>) {
+    *HANDOFF.lock().unwrap() = Some((o, pool));
     blit_desktop::run::<App>(Config {
         // the Nebula miner's emulators share their title: the flake's window
         // rules on Hyprland match it

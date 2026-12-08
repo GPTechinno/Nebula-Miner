@@ -1,21 +1,31 @@
 //! The Nebula control board on an M5Stack CoreP4X emulated: its ESP32-P4 on
-//! esp32p4-rax running `nebula-cb-p4x`, its log out of UART0.
+//! esp32p4-rax running `nebula-cb-p4x`, its log out of UART0; the M5IOE1 and
+//! the PM1 on its internal I2C bus, the IP101GRI Ethernet PHY and a network
+//! to the host, a test Stratum V1 pool on the host.
 //!
 //! In a window by default: the CoreP4X drawn with its 480 × 480 screen, the
 //! control board's state, the test pool, the hashboards, the logs;
 //! `--headless` prints the logs and a summary instead.
 //!
-//! The board's I2C devices, its Ethernet, its USB-C host port and its display
-//! are not emulated yet: the hashboard and pool options are taken and kept
-//! for them.
+//! `nebula-cb-p4x` takes its pool at build time: build it with
+//! `POOL_HOST=10.0.2.2 POOL_PORT=<--pool-port>` for the test pool.
+//!
+//! The board's USB-C host port and its display are not emulated yet: the
+//! hashboard options are taken and kept for them.
 
 mod corep4x;
+mod m5ioe1;
 mod miner;
+mod phy;
 mod window;
 
-use std::time::Instant;
+use std::{
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
 use nebula_hb_emberone_emu::pace::Pace;
+use nebula_test_pool as pool;
 
 use crate::miner::{Miner, PS_PER_MS, SLICE_PS, Source};
 
@@ -114,8 +124,7 @@ fn options() -> Result<Options, String> {
 }
 
 /// What `o` asks for that the board cannot do yet, as the control board's
-/// log lines at 0 ms: the hashboards (the USB-C host port), the test pool
-/// and the network's trace (the Ethernet).
+/// log lines at 0 ms: the hashboards (the USB-C host port).
 pub fn not_yet(o: &Options) -> Vec<String> {
     let mut later = Vec::new();
     if let Some(hb) = &o.hb {
@@ -129,31 +138,37 @@ pub fn not_yet(o: &Options) -> Vec<String> {
             o.boards, o.budget
         ));
     }
-    if let Some(port) = o.pool_port {
-        later.push(format!(
-            "the test pool (port {port}, difficulty {}, a block every {} s) waits for the Ethernet",
-            o.pool_difficulty, o.job_s
-        ));
-    }
-    if o.trace_net {
-        later.push("--trace-net waits for the Ethernet".into());
-    }
     later
         .into_iter()
         .map(|l| format!("{:>10.3} ms  [cb] emu: not emulated yet: {l}", 0.0))
         .collect()
 }
 
+/// Starts the test pool of `o`, if any.
+fn pool(o: &Options) -> Result<Option<Arc<Mutex<pool::Stats>>>, String> {
+    let Some(port) = o.pool_port else {
+        return Ok(None);
+    };
+    let stats = pool::start(port, o.pool_difficulty, Duration::from_secs(o.job_s))
+        .map_err(|e| format!("pool on port {port}: {e}"))?;
+    println!(
+        "pool on 127.0.0.1:{port} (10.0.2.2:{port} from the board), difficulty {}",
+        o.pool_difficulty
+    );
+    Ok(Some(stats))
+}
+
 fn main() -> Result<(), String> {
     let o = options()?;
+    let pool = pool(&o)?;
     if !o.headless {
-        window::run(o);
+        window::run(o, pool);
         return Ok(());
     }
     for line in not_yet(&o) {
         println!("{line}");
     }
-    let mut miner = Miner::new(&o)?;
+    let mut miner = Miner::new(&o, pool)?;
     let started = Instant::now();
     let mut pace = Pace::new(miner.now());
     let mut lines = Vec::new();
@@ -198,11 +213,41 @@ fn main() -> Result<(), String> {
             " (--unmodelled lists them)"
         }
     );
+    let traffic = board.traffic();
+    println!(
+        "Ethernet: link {}, {}, {} frames sent, {} received, {} dropped",
+        if board.link.load(std::sync::atomic::Ordering::Relaxed) {
+            "up"
+        } else {
+            "down"
+        },
+        board
+            .ip
+            .map(|ip| format!("{ip} leased"))
+            .unwrap_or_else(|| "no lease".into()),
+        traffic.sent,
+        traffic.received,
+        traffic.dropped
+    );
     for (b, board) in miner.boards.iter().enumerate() {
         let c = &board.chain;
         println!(
             "hashboard {b}: {} jobs taken by the chips, {} hashes, {} nonces found",
             c.jobs_received, c.hashes, c.nonces_found
+        );
+    }
+    if let Some(s) = miner.pool() {
+        println!(
+            "pool: {}, {} jobs sent, {} shares accepted, {} rejected, best difficulty {:.3e}",
+            match (&s.client, &s.worker) {
+                (Some(_), Some(w)) => format!("{w} authorized"),
+                (Some(c), None) => format!("{c} connected"),
+                _ => "no client".into(),
+            },
+            s.jobs,
+            s.accepted,
+            s.rejected,
+            s.best
         );
     }
     Ok(())
