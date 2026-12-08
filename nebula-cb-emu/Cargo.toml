@@ -10,6 +10,8 @@ description = "The Nebula miner emulated, in a window: a NUCLEO-H743ZI2 on stm32
 emu-net = { git = "https://github.com/GPTechinno/emu-net", branch = "main" }
 nebula-hb-emberone-emu = { path = "../nebula-hb-emberone-emu" }
 nebula-test-pool = { path = "../nebula-test-pool" }
+# the hub and the hashboards on the OTG FS port, shared with nebula-cb-p4x-emu
+nebula-usb-hub = { path = "../nebula-usb-hub" }
 rp2040-rax = { git = "https://github.com/GPTechinno/rp2040-rax", branch = "main" }
 stm32h7-rax = { git = "https://github.com/GPTechinno/stm32h7-rax", branch = "main" }
 blit-ui = "0.1"

@@ -12,12 +12,13 @@ use nebula_hb_emberone_emu::{
     view::{BoardView, Viewer},
 };
 use nebula_test_pool::Stats;
+use nebula_usb_hub::Bus;
 use rp2040_rax::rom_image;
 use stm32h7_rax::devices::otg::UsbBus;
 
 use crate::{
     Options,
-    hub::{Direct, Hub, Plugs, Rp2040Port, plugs},
+    hub::{Direct, Hub, OnOtg, Plugs, Rp2040Port, plugs},
     nucleo::Nucleo,
 };
 
@@ -87,7 +88,7 @@ impl Miner {
             .map(|b| Rp2040Port(b.chip.periph_handle()))
             .collect();
         let mut notes = None;
-        let bus: Box<dyn UsbBus> = if o.direct {
+        let bus: Box<dyn Bus> = if o.direct {
             let device = devices.into_iter().next().ok_or("--direct needs a board")?;
             Box::new(Direct {
                 device,
@@ -99,6 +100,7 @@ impl Miner {
             notes = Some(hub.notes.clone());
             Box::new(hub)
         };
+        let bus: Box<dyn UsbBus> = Box::new(OnOtg(bus));
         let mut nucleo = Nucleo::new(&cb_elf, bus, vbus)?;
         nucleo.machine.set_fast(o.fast);
         nucleo.bus_notes = notes;

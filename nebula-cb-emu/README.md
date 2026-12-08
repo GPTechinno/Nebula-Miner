@@ -45,7 +45,9 @@ the hashboards' logs there).
 
 It runs the control board firmware on an emulated NUCLEO-H743ZI2 and the hashboard firmware on up
 to seven emulated emberOne/00 (`--boards`) on the ports of a full-speed USB hub (`--direct`: one
-board on the root port), CN13's VBUS switched by PD10 as the firmware expects (low: on).
+board on the root port), CN13's VBUS switched by PD10 as the firmware expects (low: on). The hub
+and the boards' USB devices on it are `nebula-usb-hub`'s, which `nebula-cb-p4x-emu` puts on the
+CoreP4X's USB-C port too.
 
 The NUCLEO's Ethernet reaches a router on the host (DHCP, DNS, NAT; the host is 10.0.2.2), and a
 test Stratum V1 pool listens on 127.0.0.1:3333 (`--pool-port`, `--no-pool`): BIP 310 version

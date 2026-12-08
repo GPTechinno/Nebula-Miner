@@ -13,6 +13,9 @@ endpoints per board, compatible with poststation).
 | `nebula-cb` | The control board firmware, for a NUCLEO-H743ZI2 (embassy `main` for its USB host, which ends an OUT transfer of whole packets with a zero-length packet and gives the H7 its 16 host channels since embassy-rs/embassy#7718 and #7726): up to seven hashboards on the OTG FS port (CN13), alone or behind a hub; a Stratum V1 pool (`stratum-v1`) over Ethernet; each board gets its own extranonce2, its nonces that meet the pool's difficulty are submitted |
 | `nebula-hb-emberone-emu` | The emberOne/00 on `rp2040-rax`: the RP2040 running the hashboard firmware, its chain of BM1362, regulator, sensors and LED; `nebula-hb-emberone-emu` runs boards against `nebula-host` sessions and checks every share, in a window |
 | `nebula-cb-emu` | The whole miner emulated, in a window: the NUCLEO-H743ZI2 on `stm32h7-rax` running `nebula-cb` (its OTG FS host, its Ethernet through a router to the host), emberOne/00 boards of `nebula-hb-emberone-emu` on a USB hub on its port, and a test Stratum V1 pool on the host that checks every share |
+| `nebula-cb-p4x` | The control board firmware for an M5Stack CoreP4X (ESP32-P4, esp-hal 1.3): up to three hashboards on its USB-C host port (the full-speed OTG), alone or behind a hub; the pool over Ethernet; a dashboard on its 480 × 480 screen |
+| `nebula-cb-p4x-emu` | The miner on the CoreP4X emulated, in a window: the ESP32-P4 on `esp32p4-rax` running `nebula-cb-p4x` (its I2C devices, its Ethernet through a router to the host, its screen, its USB-C host port), emberOne/00 boards of `nebula-hb-emberone-emu` on a USB hub on that port, and the test pool |
+| `nebula-usb-hub` | What the control board emulators put on their USB host port: a full-speed hub of up to seven ports with the hashboards' emulated RP2040s on them, or one RP2040 alone, transaction by transaction |
 | `nebula-test-pool` | The test Stratum V1 pool the control board emulators run on the host: BIP 310 version rolling, a set difficulty, a new block now and then, each share rebuilt from its job and extranonces and checked |
 | `nebula-hm1366` | A hashboard design started from the bitaxeUltra (KiCad, not finished) |
 
@@ -45,8 +48,12 @@ switch), and its data lines SB21 and SB22.
 - [`nebula-cb-emu`](nebula-cb-emu): the whole miner, the NUCLEO-H743ZI2 on `stm32h7-rax` running
   the control board firmware, up to seven of those hashboards on a USB hub, a router to the host
   and a test Stratum V1 pool.
+- [`nebula-cb-p4x-emu`](nebula-cb-p4x-emu): the miner on the CoreP4X, its ESP32-P4 on
+  `esp32p4-rax` running the CoreP4X's control board firmware, its screen, up to three of those
+  hashboards on the same USB hub on its USB-C port, a router to the host and the test pool
+  (`just emu cb-p4x` builds both firmware and opens it).
 
-Both open a window (BLIT) showing the boards and what they do; `--headless` prints the logs and a
+All open a window (BLIT) showing the boards and what they do; `--headless` prints the logs and a
 summary instead. Their READMEs show the windows and how to run them.
 
 ## License

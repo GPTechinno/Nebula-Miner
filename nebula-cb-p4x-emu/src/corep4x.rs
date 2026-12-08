@@ -7,14 +7,13 @@
 //! (RMII, out of reset while GPIO52 is high) and a router behind it (DHCP,
 //! DNS, NAT to the host's sockets; the host is 10.0.2.2); the 480 × 480
 //! screen, an ST7102 panel on the MIPI DSI link (see [`crate::display`]);
-//! 32 MB of PSRAM in the chip's package; the RESET button.
-//!
-//! Not emulated yet: the USB-C host port (the full-speed OTG) with a hub and
-//! the hashboards.
+//! 32 MB of PSRAM in the chip's package; the RESET button; the USB-C host
+//! port on the full-speed OTG, its 5 V from the M5IOE1's G4, with what the
+//! board plugs into it (see [`crate::usb`]).
 
 use std::net::Ipv4Addr;
 use std::sync::{
-    Arc,
+    Arc, Mutex,
     atomic::{AtomicBool, Ordering},
 };
 
@@ -24,10 +23,12 @@ use esp32p4_rax::devices::i2c::Registers;
 use esp32p4_rax::devices::usb_serial_jtag::{Chunk, Frames};
 use esp32p4_rax::{Config, Esp32p4, Event};
 use nebula_hb_emberone_emu::logs::Logs;
+use nebula_usb_hub::Bus;
 
 use crate::display::{Display, DisplayState, Screen};
 use crate::m5ioe1::{self, M5ioe1, Pins};
 use crate::phy::Ip101;
+use crate::usb::OnUsbC;
 
 const PS_PER_S: u64 = 1_000_000_000_000;
 /// The PSRAM in the ESP32-P4X's package, bytes.
@@ -96,6 +97,17 @@ pub struct Traffic {
     pub dropped: u64,
 }
 
+/// The USB host's state: the OTG in host mode, its port enabled (a device
+/// on it, reset), its frames and transactions.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct UsbState {
+    pub host: bool,
+    pub enabled: bool,
+    pub frames: u64,
+    pub transactions: u64,
+    pub naks: u64,
+}
+
 pub struct CoreP4x {
     pub chip: Esp32p4,
     log: UartLog,
@@ -124,8 +136,10 @@ pub struct CoreP4x {
     pub unmodelled_registers: u64,
     /// The exceptions already reported.
     exceptions: u64,
-    // TODO(usb host): the USB-C port's 5 V (`usb_c_5v`) shared with the hub
-    // or the board on the port.
+    /// The full-speed OTG drives the USB-C port's PHY.
+    pub usb_c_routed: Arc<AtomicBool>,
+    /// What the hub on the USB-C port says.
+    pub hub_notes: Option<Arc<Mutex<Vec<String>>>>,
 }
 
 /// What a run of the board gave.
@@ -152,8 +166,6 @@ impl CoreP4x {
             p.emac.phy = Some(Box::new(Ip101::new(link.clone())));
             p.dsi.attach(Box::new(panel));
         }
-        // TODO(usb host): a hub (or one hashboard) on the full-speed OTG's
-        // root port, the USB-C port of the board.
         Ok(Self {
             chip,
             log: UartLog::new(elf)?,
@@ -170,7 +182,31 @@ impl CoreP4x {
             unmodelled: false,
             unmodelled_registers: 0,
             exceptions: 0,
+            usb_c_routed: Arc::new(AtomicBool::new(false)),
+            hub_notes: None,
         })
+    }
+
+    /// Plugs `bus` into the USB-C host port: a hub and the boards on its
+    /// ports, or one board, powered by the port's 5 V (`usb_c_5v`).
+    pub fn plug_usb_c(&mut self, bus: Box<dyn Bus>) {
+        let port = OnUsbC {
+            bus,
+            routed: self.usb_c_routed.clone(),
+        };
+        self.chip.periph().otg_fs.attach(Box::new(port));
+    }
+
+    /// The USB host's state.
+    pub fn usb(&self) -> UsbState {
+        let p = self.chip.periph();
+        UsbState {
+            host: p.otg_fs.host_mode(),
+            enabled: p.otg_fs.port_enabled(),
+            frames: p.otg_fs.frames,
+            transactions: p.otg_fs.transactions,
+            naks: p.otg_fs.naks,
+        }
     }
 
     /// Virtual time, ps.
@@ -303,8 +339,36 @@ impl CoreP4x {
         self.network(sent, link, &mut out.lines);
         self.display
             .update(&self.ioe, frame, frame_rate, &mut out.lines);
-        // TODO(usb host): what the bus says, as `emu:` lines.
+        self.usb_c(&mut out.lines);
         out
+    }
+
+    /// The USB-C host port: its 5 V to the OTG's port, the PHY the OTG
+    /// drives, what the OTG and the hub say.
+    fn usb_c(&mut self, lines: &mut Vec<String>) {
+        let mut p = self.chip.periph();
+        p.otg_fs.set_vbus(self.usb_c_5v.load(Ordering::Relaxed));
+        let routed = p.otg_fs_on_first_phy();
+        if routed != self.usb_c_routed.swap(routed, Ordering::Relaxed) {
+            lines.push(
+                if routed {
+                    "emu: the full-speed OTG on the USB-C port's PHY (GPIO24, GPIO25)"
+                } else {
+                    "emu: the full-speed OTG off the USB-C port's PHY"
+                }
+                .into(),
+            );
+        }
+        lines.extend(
+            p.otg_fs
+                .take_notes()
+                .into_iter()
+                .map(|n| format!("emu: {n}")),
+        );
+        drop(p);
+        if let Some(notes) = &self.hub_notes {
+            lines.extend(notes.lock().unwrap().drain(..).map(|n| format!("emu: {n}")));
+        }
     }
 
     /// The rails the M5IOE1 switches, a line for each change.

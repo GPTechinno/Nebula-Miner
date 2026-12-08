@@ -1589,6 +1589,7 @@ dependencies = [
  "emu-net",
  "nebula-hb-emberone-emu",
  "nebula-test-pool",
+ "nebula-usb-hub",
  "rp2040-rax",
  "stm32h7-rax",
 ]
@@ -1638,6 +1639,13 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "nebula-usb-hub"
+version = "0.1.0"
+dependencies = [
+ "rp2040-rax",
 ]
 
 [[package]]

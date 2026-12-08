@@ -23,15 +23,16 @@ use blit_gui::shadow::Shadow;
 use blit_gui::style::{Border, BorderRadius, GradientStop, LinearGradient};
 use blit_gui_widget::layout::{Align, Sizing, flex};
 use nebula_hb_emberone_emu::gui::{
-    self, ACCENT, At, BACKGROUND, BAD, GOOD, LogPane, MUTED, PANEL, TEXT, Ui, button, text,
+    self, ACCENT, At, BACKGROUND, BAD, Ctx, GOOD, LogPane, MUTED, PANEL, TEXT, Ui, board_card,
+    button, text,
 };
 use nebula_hb_emberone_emu::pace::Pace;
 use nebula_test_pool::Stats;
 
-use crate::corep4x::Traffic;
+use crate::corep4x::{Traffic, UsbState};
 use crate::display::{DisplayState, SIDE as SCREEN_SIDE, Screen};
-use crate::miner::{Line, Miner, Source};
-use crate::{Options, not_yet};
+use crate::miner::{Line, Miner, PortView, Source};
+use crate::{Options, usb_c_line};
 
 const PS_PER_S: f64 = 1e12;
 /// Real time between two snapshots for the window.
@@ -54,8 +55,9 @@ const DEVICE: f32 = SCREEN + 2.0 * (BEZEL + FRAME);
 const FRAME_RADIUS: f32 = 48.0;
 const BEZEL_RADIUS: f32 = 34.0;
 const STATE_WIDTH: f32 = LEFT_WIDTH - DEVICE - GAP;
-/// The hashboards' heading under the device.
+/// The hashboards' heading under the device, and a row of their cards.
 const BOARDS_HEADING: f32 = 40.0;
+const CARD: f32 = SIDE + 190.0;
 
 /// The frame, anodised aluminium, light from the top left.
 static ALUMINIUM: [GradientStop; 3] = [
@@ -88,6 +90,12 @@ struct Snapshot {
     network_up: bool,
     traffic: Traffic,
     display: DisplayState,
+    /// The USB host, and whether the OTG drives the USB-C port's PHY.
+    usb: UsbState,
+    usb_c_routed: bool,
+    /// The hashboards on the USB-C port, and whether one is there alone.
+    boards: Vec<PortView>,
+    direct: bool,
     pool: Option<Stats>,
     logs: VecDeque<(Source, String)>,
     log_count: u64,
@@ -104,6 +112,8 @@ struct Snapshot {
 enum Command {
     /// The CoreP4X's RESET button.
     Reset,
+    /// Hashboard `b`'s cable in or out.
+    Plug(usize, bool),
     Pause(bool),
     RealTime(bool),
     Quit,
@@ -163,13 +173,10 @@ fn emulate(
     let mut pace = Pace::new(miner.now());
     let mut last_frame = Instant::now();
     let mut window = (Instant::now(), miner.now(), 0u64);
-    let mut pending: Vec<Line> = not_yet(&o)
-        .into_iter()
-        .map(|text| Line {
-            source: Source::Cb,
-            text,
-        })
-        .collect();
+    let mut pending: Vec<Line> = vec![Line {
+        source: Source::Cb,
+        text: usb_c_line(&o),
+    }];
     let mut stopped: Option<String> = None;
     loop {
         match inbox.try_recv() {
@@ -181,6 +188,17 @@ fn emulate(
                     text: format!(
                         "{:>10.3} ms  [cb] emu: RESET pressed",
                         miner.now() as f64 / PS_PER_S * 1e3
+                    ),
+                });
+            }
+            Ok(Command::Plug(b, plugged)) => {
+                miner.plug(b, plugged);
+                pending.push(Line {
+                    source: Source::Hb(b),
+                    text: format!(
+                        "{:>10.3} ms  [hb{b}] emu: hashboard {b} {}",
+                        miner.now() as f64 / PS_PER_S * 1e3,
+                        if plugged { "plugged in" } else { "unplugged" }
                     ),
                 });
             }
@@ -211,10 +229,12 @@ fn emulate(
         if last_frame.elapsed() >= REFRESH || stopped.is_some() {
             last_frame = Instant::now();
             let pool = miner.pool();
+            let boards = miner.views();
             // the screen made again at most once a snapshot
             let screen = miner.board.screen().clone();
             let board = &miner.board;
             let traffic = board.traffic();
+            let usb = board.usb();
             let chip = &board.chip;
             let cpu = chip.periph().freqs().cpu;
             let mut s = shared.lock().unwrap();
@@ -242,6 +262,10 @@ fn emulate(
             s.network_up = board.network_up;
             s.traffic = traffic;
             s.display = board.display();
+            s.usb = usb;
+            s.usb_c_routed = board.usb_c_routed.load(Ordering::Relaxed);
+            s.boards = boards;
+            s.direct = miner.direct;
             s.pool = pool;
             if s.screen
                 .as_ref()
@@ -293,6 +317,8 @@ struct App {
     filter: Filter,
     /// The screen's picture, and the generation of the screen it shows.
     screen: Option<(u64, ImageHandle)>,
+    /// The emberOne/00's picture.
+    picture: Option<ImageHandle>,
 }
 
 /// A layer of the drawing at `x`, `y`, `w` by `h`, out of its parent's flow.
@@ -407,7 +433,8 @@ impl Application for App {
     type Graphics = blit_desktop::cpu::Backend;
     type Context = gui::Ctx;
 
-    fn new(proxy: EventLoopProxy<Wake>, _: TaskScope<Self>, _: &mut gui::Ctx) -> Self {
+    fn new(proxy: EventLoopProxy<Wake>, _: TaskScope<Self>, ctx: &mut Ctx) -> Self {
+        let picture = gui::board_picture(ctx);
         let (o, pool) = HANDOFF.lock().unwrap().take().expect("emulator handoff");
         let session = start(o, pool, move || {
             let _ = proxy.send_event(Wake);
@@ -419,6 +446,7 @@ impl Application for App {
             logs: LogPane::default(),
             filter: Filter::All,
             screen: None,
+            picture,
         }
     }
 
@@ -431,6 +459,7 @@ impl Application for App {
         let reset;
         let pause;
         let realtime;
+        let mut plug = None;
 
         let mut left = root
             .child()
@@ -482,8 +511,38 @@ impl Application for App {
                     ),
                 };
                 let display = &snap.display;
-                // TODO(usb host): the line tells what the port does once it
-                // is emulated
+                let usb = match (snap.usb_c_5v, snap.usb_c_routed, snap.usb.enabled) {
+                    (false, _, _) => ("USB-C host port: no 5 V".to_string(), MUTED),
+                    (true, false, _) => (
+                        "USB-C host port: 5 V on, the OTG elsewhere".to_string(),
+                        MUTED,
+                    ),
+                    (true, true, false) => (
+                        format!(
+                            "USB-C host port: 5 V on, {}",
+                            if snap.boards.is_empty() {
+                                "nothing plugged in"
+                            } else {
+                                "port disabled"
+                            }
+                        ),
+                        TEXT,
+                    ),
+                    (true, true, true) => (
+                        format!(
+                            "USB-C host port: {} on the OTG",
+                            if snap.direct { "a board" } else { "a hub" }
+                        ),
+                        GOOD,
+                    ),
+                };
+                let usb_traffic = (
+                    format!(
+                        "transactions: {}, {} NAKed",
+                        snap.usb.transactions, snap.usb.naks
+                    ),
+                    MUTED,
+                );
                 let lines = [
                     (
                         format!(
@@ -501,7 +560,8 @@ impl Application for App {
                         ),
                         if snap.traffic.dropped > 0 { BAD } else { MUTED },
                     ),
-                    ("USB-C host port: not emulated yet".into(), MUTED),
+                    usb,
+                    usb_traffic,
                     (
                         format!("Display: {}", display.describe()),
                         if display.shows {
@@ -560,21 +620,54 @@ impl Application for App {
                 .item(flex::item().width(Sizing::fixed(STATE_WIDTH)))
                 .build(|ui: Ui<'_>| pool_panel(ui, snap.pool.as_ref()));
         }
-        // TODO(usb host): each hashboard's card (`gui::board_card`), its place
-        // on the hub and its USB address, PER_ROW a row
-        {
-            let mut boards = left.child().layout(flex::column().gap(6.0));
-            boards
-                .child()
-                .build(|ui: Ui<'_>| text(ui, "On the USB-C host port", 14.0, ACCENT));
-            boards.child().build(|ui: Ui<'_>| {
-                text(
-                    ui,
-                    "no hashboards: the USB host is not emulated yet",
-                    12.5,
-                    MUTED,
-                )
-            });
+        // the hashboards: each one's card, its place on the hub and its USB
+        // address, PER_ROW a row
+        let heading = match (snap.boards.len(), snap.direct) {
+            (0, _) => "On the USB-C host port: nothing (no hashboard firmware given)".to_string(),
+            (_, true) => "On the USB-C host port: a hashboard".to_string(),
+            (n, false) => format!(
+                "On the USB-C host port: a hub, {n} hashboard{}",
+                if n == 1 { "" } else { "s" }
+            ),
+        };
+        left.child()
+            .build(|ui: Ui<'_>| text(ui, &heading, 14.0, ACCENT));
+        for (r, row) in snap.boards.chunks(PER_ROW).enumerate() {
+            let mut line = left.child().layout(flex::row().gap(GAP));
+            for (i, port) in row.iter().enumerate() {
+                let b = r * PER_ROW + i;
+                let place = if snap.direct {
+                    "the USB-C port".to_string()
+                } else {
+                    format!("hub port {}", b + 1)
+                };
+                let note = if !port.plugged {
+                    (format!("{place}: unplugged"), MUTED)
+                } else if port.address == 0 {
+                    (format!("{place}: not enumerated"), MUTED)
+                } else {
+                    (format!("{place}: USB address {}", port.address), TEXT)
+                };
+                let buttons = [if port.plugged {
+                    ("UNPLUG", false)
+                } else {
+                    ("PLUG IN", true)
+                }];
+                let clicked = line.child().build(|ui: Ui<'_>| {
+                    board_card(
+                        ui,
+                        self.picture.as_ref(),
+                        &format!("emberOne/00 #{b}"),
+                        &port.board,
+                        SIDE,
+                        &[note],
+                        &buttons,
+                    )
+                });
+                if clicked.is_some() {
+                    plug = Some((b, !port.plugged));
+                }
+            }
         }
         drop(left);
 
@@ -631,19 +724,27 @@ impl Application for App {
             if realtime {
                 session.send(Command::RealTime(!snap.realtime));
             }
+            if let Some((b, plugged)) = plug {
+                session.send(Command::Plug(b, plugged));
+            }
         }
     }
 }
 
 /// Opens the window with the miner of `o` running on `pool`, until it closes.
 pub fn run(o: Options, pool: Option<Arc<Mutex<Stats>>>) {
+    let rows = if o.hb.is_some() {
+        o.boards.div_ceil(PER_ROW)
+    } else {
+        0
+    };
     *HANDOFF.lock().unwrap() = Some((o, pool));
     blit_desktop::run::<App>(Config {
         // the Nebula miner's emulators share their title: the flake's window
         // rules on Hyprland match it
         title: "Nebula miner emulator".into(),
         width: (LEFT_WIDTH + LOGS_WIDTH + 3.0 * GAP) as u32,
-        height: (DEVICE + BOARDS_HEADING + 3.0 * GAP) as u32,
+        height: (DEVICE + BOARDS_HEADING + rows as f32 * (CARD + GAP) + 3.0 * GAP) as u32,
         context: DesktopContext::new(gui::graphics()),
     })
     .expect("window");

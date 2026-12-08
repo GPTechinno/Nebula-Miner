@@ -3,15 +3,20 @@ name = "nebula-cb-p4x-emu"
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
-description = "The Nebula control board on an M5Stack CoreP4X emulated, in a window: its ESP32-P4 on esp32p4-rax running nebula-cb-p4x"
+description = "The Nebula control board on an M5Stack CoreP4X emulated, in a window: its ESP32-P4 on esp32p4-rax running nebula-cb-p4x, emberOne/00 hashboards on its USB-C host port"
 
 [dependencies]
-# the ESP32-P4, at a commit of its `main`
-esp32p4-rax = { git = "https://github.com/GPTechinno/esp32p4-rax", rev = "1bf15b8349c1a495ac573ac07715d435cc4c2a81" }
+# the ESP32-P4, by path while its USB OTG host exists only here; by git from
+# its `main` once pushed
+esp32p4-rax = { git = "https://github.com/GPTechinno/esp32p4-rax", rev = "a776c015381099528158a7303a21416e48117318" }
 # the network around the board: a router with DHCP, DNS and NAT to the host's sockets
 emu-net = { git = "https://github.com/GPTechinno/emu-net", branch = "main" }
 nebula-hb-emberone-emu = { path = "../nebula-hb-emberone-emu" }
 nebula-test-pool = { path = "../nebula-test-pool" }
+# the hub and the hashboards on the USB-C host port, shared with nebula-cb-emu
+nebula-usb-hub = { path = "../nebula-usb-hub" }
+# the hashboards' RP2040s, their boot ROM
+rp2040-rax = { git = "https://github.com/GPTechinno/rp2040-rax", branch = "main" }
 blit-ui = "0.1"
 blit-desktop = { version = "0.1", default-features = false, features = ["cpu"] }
 blit-gui = "0.1"
