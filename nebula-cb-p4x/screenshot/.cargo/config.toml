@@ -1,0 +1,3 @@
+# drawn on the PC, not on the board
+[build]
+target = "host-tuple"

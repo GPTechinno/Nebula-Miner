@@ -3,9 +3,14 @@ name = "nebula-cb-p4x"
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
-description = "Nebula control board firmware (M5Stack CoreP4X, ESP32-P4): hashboards over USB, a Stratum V1 pool over Ethernet"
+description = "Nebula control board firmware (M5Stack CoreP4X, ESP32-P4): hashboards over USB, a Stratum V1 pool over Ethernet, a dashboard on its screen"
 
 [dependencies]
+# the screen's dashboard: BLIT built without std (`blit-ui` is the crate `blit`)
+blit-ui = "0.1"
+blit-gui = "0.1"
+blit-cpu = { version = "0.1", default-features = false }
+blit-widget = { version = "0.1", default-features = false }
 defmt = "1.2"
 embassy-executor = { version = "0.10", features = ["defmt"] }
 embassy-futures = "0.1"
@@ -15,6 +20,8 @@ embassy-time = { version = "0.5", features = ["defmt"] }
 embassy-usb = { version = "0.7", features = ["defmt", "host"] }
 embassy-usb-driver = { version = "0.3", features = ["defmt"] }
 embedded-io-async = "0.7"
+# the heap BLIT draws from: a little internal RAM, then PSRAM
+esp-alloc = { version = "0.12", features = ["esp32p4", "defmt"] }
 esp-backtrace = { version = "0.21", features = ["esp32p4", "defmt", "panic-handler"] }
 esp-bootloader-esp-idf = { version = "0.7", features = ["esp32p4", "defmt"] }
 # embassy-time-05: its drivers' timed waits (the PHY's link polled) on embassy's timers, not
@@ -30,6 +37,12 @@ nebula-hicd = { path = "../nebula-hicd", features = ["defmt"] }
 nebula-host = { path = "../nebula-host", features = ["defmt"] }
 static_cell = "2.1.1"
 stratum-v1 = { version = "0.5.0", features = ["defmt"] }
+
+[build-dependencies]
+# renders the screen's glyphs
+fontdue = "0.9"
+# decodes the screen's logo
+png = "0.18"
 
 [profile.release]
 debug = 2

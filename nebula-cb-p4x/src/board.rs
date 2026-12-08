@@ -14,7 +14,7 @@ use embassy_sync::{
 use embassy_time::{Instant, Timer};
 use embassy_usb_driver::host::{PipeError, UsbHostAllocator, UsbPipe, pipe};
 use heapless::Vec;
-use nebula_hicd::Job;
+use nebula_hicd::{Asic, ChainError, Job};
 use nebula_host::{
     link::MAX_FRAME,
     session::{Event, Session},
@@ -23,6 +23,7 @@ use nebula_host::{
 
 use crate::{
     config::{JOB_INTERVAL_MS, MAX_BOARDS, chain_config},
+    status::{self, BoardState, ChainFault},
     usb::{self, Alloc},
     work::{BOARDS_HASHING, JOBS, MiningJob, PoolShare, SHARES, epoch, mask},
 };
@@ -96,7 +97,24 @@ pub async fn board_task(slot: usize, mut rx: InPipe, mut tx: OutPipe) {
     )
     .await;
     info!("board {}: gone", slot);
+    status::board_gone(slot);
     usb::release(slot);
+}
+
+/// The board's design, as the dashboard names it.
+fn board_name(board: nebula_hicd::Board) -> &'static str {
+    match board {
+        nebula_hicd::Board::EmberOne00 => "emberOne/00",
+    }
+}
+
+fn asic_name(asic: Asic) -> &'static str {
+    match asic {
+        Asic::Bm1362 => "BM1362",
+        Asic::Bm1366 => "BM1366",
+        Asic::Bm1368 => "BM1368",
+        Asic::Bm1370 => "BM1370",
+    }
 }
 
 /// A job sent to the board, kept for its shares.
@@ -131,6 +149,7 @@ async fn run(
     let mut hashing = false;
     let mut stats = Stats::default();
     let mut buf = [0u8; MAX_FRAME];
+    status::board(slot, |_| {});
     loop {
         if let Either::First(frame) = select(incoming.receive(), Timer::after_millis(TICK_MS)).await
         {
@@ -142,23 +161,48 @@ async fn run(
         }
         while let Some(event) = session.next_event() {
             match event {
-                Event::Info(i) => info!(
-                    "board {}: {} {} x {}, firmware {}",
-                    slot,
-                    i.board,
-                    i.asic_cnt,
-                    i.asic,
-                    i.version.as_str()
-                ),
+                Event::Info(i) => {
+                    info!(
+                        "board {}: {} {} x {}, firmware {}",
+                        slot,
+                        i.board,
+                        i.asic_cnt,
+                        i.asic,
+                        i.version.as_str()
+                    );
+                    status::board(slot, |b| {
+                        b.name = board_name(i.board);
+                        b.asic = asic_name(i.asic);
+                        b.chips = i.asic_cnt;
+                        b.firmware = i.version.clone();
+                        if b.state == BoardState::Attached {
+                            b.state = BoardState::Starting;
+                        }
+                    });
+                }
                 Event::Started(n) => {
                     info!("board {}: chain started, {} chips", slot, n);
+                    status::board(slot, |b| {
+                        b.state = BoardState::Hashing;
+                        b.chips = n;
+                        b.ghs = 0.0;
+                    });
                     next_job_ms = Some(now);
                     stats = Stats {
                         since: Some(Instant::now()),
                         ..Stats::default()
                     };
                 }
-                Event::StartFailed(e) => warn!("board {}: chain did not start: {}", slot, e),
+                Event::StartFailed(e) => {
+                    warn!("board {}: chain did not start: {}", slot, e);
+                    let fault = match e {
+                        ChainError::Power => ChainFault::Power,
+                        ChainError::NoChip => ChainFault::NoChip,
+                        ChainError::MissingChips { found } => ChainFault::MissingChips(found),
+                        ChainError::Serial => ChainFault::Serial,
+                    };
+                    status::board(slot, |b| b.state = BoardState::Failed(fault));
+                }
                 Event::Share(s) => {
                     stats.nonces += 1;
                     let Some(sent) = book[s.job_id as usize % BOOK]
@@ -169,6 +213,7 @@ async fn run(
                     };
                     let d = share::share_difficulty(&sent.job, s.version, s.nonce);
                     stats.best = stats.best.max(d);
+                    status::nonce_found(d);
                     // below the ticket: a chip's error (it can still be a share
                     // when the pool's difficulty is lower still)
                     if d < f64::from(config.ticket_difficulty) {
@@ -206,9 +251,32 @@ async fn run(
                         s.temp_right,
                         s.temp_asic
                     );
+                    status::board(slot, |b| {
+                        if s.hashing {
+                            b.state = BoardState::Hashing;
+                            b.ghs = ghs;
+                        } else if b.state == BoardState::Silent {
+                            b.state = BoardState::Starting;
+                        }
+                        b.temp_c = s
+                            .temp_asic
+                            .or(s.temp_left)
+                            .or(s.temp_right)
+                            .map(|t| f32::from(t) / 100.0);
+                        b.vin = (s.vin_mv > 0).then(|| s.vin_mv as f32 / 1000.0);
+                    });
                 }
-                Event::Stopped => warn!("board {}: chain stopped", slot),
-                Event::Timeout => warn!("board {}: no answer", slot),
+                Event::Stopped => {
+                    warn!("board {}: chain stopped", slot);
+                    status::board(slot, |b| {
+                        b.state = BoardState::Stopped;
+                        b.ghs = 0.0;
+                    });
+                }
+                Event::Timeout => {
+                    warn!("board {}: no answer", slot);
+                    status::board(slot, |b| b.state = BoardState::Silent);
+                }
                 Event::Log(line) => info!("board {}: {}", slot, line.as_str()),
             }
         }

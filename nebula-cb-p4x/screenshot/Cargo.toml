@@ -1,0 +1,26 @@
+[package]
+name = "nebula-cb-p4x-screenshot"
+description = "The CoreP4X's dashboard drawn on the PC by the firmware's own code, as PNG files in docs/"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+# BLIT as the firmware takes it (`blit-ui` is the crate `blit`)
+blit-ui = "0.1"
+blit-gui = "0.1"
+blit-cpu = { version = "0.1", default-features = false }
+blit-widget = { version = "0.1", default-features = false }
+# the screen's clock, on the PC
+embassy-time = { version = "0.5", features = ["std"] }
+embassy-sync = "0.8"
+critical-section = { version = "1.2", features = ["std"] }
+heapless = "0.9"
+png = "0.18"
+
+[build-dependencies]
+# renders the display's glyphs
+fontdue = "0.9"
+# decodes the display's logo
+png = "0.18"

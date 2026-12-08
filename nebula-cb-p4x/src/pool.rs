@@ -13,6 +13,7 @@ use stratum_v1::{Client, Extensions, Message, VersionRolling};
 
 use crate::{
     config::{POOL_HOST, POOL_PASS, POOL_PORT, POOL_USER, VERSION_MASK},
+    status::{self, PoolError, PoolState},
     work::{DIFFICULTY, EPOCH, JOBS, MASK, MiningJob, POOL_UP, SHARES, epoch},
 };
 
@@ -28,6 +29,11 @@ pub async fn pool_task(stack: Stack<'static>) -> ! {
         POOL_UP.store(false, Ordering::Relaxed);
         if let Err(e) = session(stack, &mut rx, &mut tx).await {
             warn!("pool: {}", e);
+            status::set_pool(PoolState::Failed(match e {
+                Error::Dns => PoolError::Dns,
+                Error::Connect => PoolError::Connect,
+                Error::Stratum(_) => PoolError::Session,
+            }));
         }
         Timer::after(RETRY).await;
     }
@@ -56,6 +62,7 @@ async fn session(stack: Stack<'static>, rx: &mut [u8], tx: &mut [u8]) -> Result<
     let addr = match POOL_HOST.parse::<Ipv4Addr>() {
         Ok(ip) => IpAddress::Ipv4(ip),
         Err(_) => {
+            status::set_pool(PoolState::Resolving);
             let addrs = stack
                 .dns_query(POOL_HOST, DnsQueryType::A)
                 .await
@@ -67,10 +74,12 @@ async fn session(stack: Stack<'static>, rx: &mut [u8], tx: &mut [u8]) -> Result<
     socket.set_timeout(Some(Duration::from_secs(60)));
     socket.set_keep_alive(Some(Duration::from_secs(20)));
     info!("pool: {}:{} ({})", POOL_HOST, POOL_PORT, addr);
+    status::set_pool(PoolState::Connecting);
     socket
         .connect((addr, POOL_PORT))
         .await
         .map_err(|_| Error::Connect)?;
+    status::set_pool(PoolState::Subscribing);
 
     let mut client = Client::<_, 1480, 512>::new(socket);
     // the boards roll the versions, the extranonce2 is rolled here
@@ -108,6 +117,7 @@ async fn session(stack: Stack<'static>, rx: &mut [u8], tx: &mut [u8]) -> Result<
                         info!("pool: authorized as {}", POOL_USER);
                         authorized = true;
                         POOL_UP.store(true, Ordering::Relaxed);
+                        status::set_pool(PoolState::Authorized);
                     }
                     Message::Share { accepted, rejected } => {
                         // each rejection, and the counts every 100 shares
@@ -115,6 +125,7 @@ async fn session(stack: Stack<'static>, rx: &mut [u8], tx: &mut [u8]) -> Result<
                             info!("pool: {} accepted, {} rejected", accepted, rejected);
                         }
                         last_rejected = rejected;
+                        status::set_shares(accepted, rejected);
                     }
                     Message::VersionMask(mask) => {
                         info!("pool: version mask {:08x}", mask);
@@ -123,8 +134,10 @@ async fn session(stack: Stack<'static>, rx: &mut [u8], tx: &mut [u8]) -> Result<
                     Message::Difficulty(d) => {
                         info!("pool: difficulty {}", d);
                         DIFFICULTY.lock(|c| c.set(d));
+                        status::set_difficulty(d);
                     }
                     Message::Work { clean_jobs } => {
+                        status::job_received();
                         work_difficulty = DIFFICULTY.lock(|d| d.get());
                         if clean_jobs {
                             JOBS.clear();

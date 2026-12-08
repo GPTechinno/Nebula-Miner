@@ -1,7 +1,11 @@
 //! Nebula control board firmware, on an M5Stack CoreP4X (ESP32-P4):
 //! hashboards running the Nebula hashboard firmware on its USB-C host port
 //! (the full-speed OTG), directly or behind a hub, mining for a Stratum V1
-//! pool over its Ethernet port. The logs come out of UART0 (TX on GPIO37).
+//! pool over its Ethernet port. The logs come out of UART0 (TX on GPIO37);
+//! its screen shows a dashboard of the miner.
+//!
+//! The miner's tasks run on the main thread; the screen's on a thread of
+//! lower priority, which gets the CPU only when they leave it.
 //!
 //! The pool comes from the environment at build time: `POOL_HOST`,
 //! `POOL_PORT`, `POOL_USER` (the payout address and worker), `POOL_PASS`.
@@ -9,16 +13,20 @@
 #![no_std]
 #![no_main]
 
+extern crate alloc;
+
 mod board;
 mod config;
+mod display;
 mod ioe;
 mod pool;
+mod status;
 mod usb;
 mod work;
 
 use defmt::{info, unwrap, warn};
 use embassy_executor::Spawner;
-use embassy_net::{Runner, StackResources};
+use embassy_net::{Runner, Stack, StackResources};
 use embassy_time::{Duration, Timer};
 use esp_hal::{
     Async,
@@ -43,10 +51,30 @@ type Device = Ethernet<'static, Async, GenericPhy>;
 
 /// The IP101GRI's address on the MDIO bus.
 const PHY_ADDRESS: u8 = 1;
+/// The main thread's priority: above the screen's.
+const MAIN_PRIORITY: usize = display::PRIORITY + 1;
+/// The heap in internal RAM, bytes: the screen's small allocations, before PSRAM.
+const HEAP_SIZE: usize = 48 * 1024;
 
 #[embassy_executor::task]
 async fn net_task(mut runner: Runner<'static, Device>) -> ! {
     runner.run().await
+}
+
+/// Keeps the status's network part up to date.
+#[embassy_executor::task]
+async fn net_status_task(stack: Stack<'static>) -> ! {
+    loop {
+        let config = stack.config_v4();
+        status::set_network(
+            stack.is_link_up(),
+            config
+                .as_ref()
+                .map(|c| (c.address.address().octets(), c.address.prefix_len())),
+            config.and_then(|c| c.gateway).map(|g| g.octets()),
+        );
+        Timer::after(Duration::from_millis(500)).await;
+    }
 }
 
 /// Puts the full-speed OTG on the first full-speed PHY, the USB-C port's
@@ -74,10 +102,12 @@ async fn main(spawner: Spawner) -> ! {
     let p = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
     let timg0 = TimerGroup::new(p.TIMG0);
     esp_rtos::start(timg0.timer0);
+    esp_rtos::CurrentThreadHandle::get().set_priority(MAIN_PRIORITY);
+    esp_alloc::heap_allocator!(size: HEAP_SIZE);
     info!("nebula-cb-p4x {}", env!("CARGO_PKG_VERSION"));
 
     // the internal I2C bus: the M5IOE1 switches the PHY's 3.3 V and the
-    // USB-C host port's 5 V
+    // USB-C host port's 5 V, then the screen's supply, reset and backlight
     let i2c = I2c::new(
         p.I2C1,
         I2cConfig::default().with_frequency(Rate::from_khz(100)),
@@ -96,6 +126,14 @@ async fn main(spawner: Spawner) -> ! {
         }
     }
 
+    // the screen, on its own thread
+    display::start(display::Parts {
+        psram: p.PSRAM,
+        dsi: p.MIPI_DSI,
+        vdma: p.VDMA_CH0,
+        i2c: ioe.release(),
+    });
+
     // USB host on the USB-C port
     otg_on_usb_c();
     let driver = embassy_usb_host::Driver::new(Usb::new_fs(p.USB_FS, p.GPIO27, p.GPIO26));
@@ -111,6 +149,7 @@ async fn main(spawner: Spawner) -> ! {
     let mut mac = [0; 6];
     mac.copy_from_slice(esp_hal::efuse::base_mac_address().as_bytes());
     mac[5] = mac[5].wrapping_add(3);
+    status::set_mac(mac);
     static STORAGE: StaticCell<EthernetDmaStorage<8, 8>> = StaticCell::new();
     let device = Ethernet::new(
         p.ETH,
@@ -141,6 +180,7 @@ async fn main(spawner: Spawner) -> ! {
         seed,
     );
     spawner.spawn(unwrap!(net_task(runner)));
+    spawner.spawn(unwrap!(net_status_task(stack)));
     if embassy_time::with_timeout(Duration::from_secs(10), stack.wait_config_up())
         .await
         .is_err()
