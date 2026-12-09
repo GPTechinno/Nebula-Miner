@@ -1,0 +1,11 @@
+[target.'cfg(all(target_arch = "arm", target_os = "none"))']
+# with an SWD probe:
+# runner = "probe-rs run --chip RP2040"
+# with the RP2040 in its USB boot loader:
+runner = "picotool load -u -v -x -t elf"
+
+[build]
+target = "thumbv6m-none-eabi"
+
+[env]
+DEFMT_LOG = "info"
