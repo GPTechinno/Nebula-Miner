@@ -1,16 +1,14 @@
 //! The chips' supply: a TPS53647 on PMBus in VID mode, enabled with the
 //! chips' I/O supplies through the expander, which also reads its VR_RDY.
-//! The fan goes to full speed before any of them comes on.
 
 use embassy_time::{Duration, Instant, Timer};
-use embedded_hal_async::i2c::I2c;
 use pmbus_adapter::PmbusAdaptor;
 use smbus_adapter::SmbusAdaptor;
 use tps53647::{ADDRESSES, DEVICE_CODE, Tps53647};
 
 use crate::{
     board::{
-        EMC2301, OC_FAULT_OVER_IMAX, OC_WARN_OF_FAULT, OT_FAULT_C, OT_WARN_C, PHASES, TPS53647,
+        OC_FAULT_OVER_IMAX, OC_WARN_OF_FAULT, OT_FAULT_C, OT_WARN_C, PHASES, TPS53647,
         VIN_OV_FAULT_V, VOUT_MAX_MV, VOUT_PARK_MV, VR_RDY_DELAY,
         expander::{BUCK_VR_RDY, POWER_ENABLE},
     },
@@ -22,8 +20,6 @@ use crate::{
 const VOUT_TIMEOUT: Duration = Duration::from_secs(2);
 /// An IMAX below this is not the board's: the limits are left alone.
 const IMAX_MIN_A: u8 = 40;
-/// The fan controller's fan 1 setting: full speed.
-const FAN1_SETTING: u8 = 0x30;
 
 pub type Error = tps53647::Error<<BoardI2c as embedded_hal_async::i2c::ErrorType>::Error>;
 
@@ -40,7 +36,7 @@ pub struct Reading {
 pub struct Psu {
     bus: &'static BusMutex,
     tps: Tps53647<BoardI2c>,
-    /// The expander and the fan.
+    /// The expander.
     io: BoardI2c,
     /// Set up: VID table checked, phases and limits written.
     ready: bool,
@@ -48,11 +44,10 @@ pub struct Psu {
 
 /// The address the regulator answers VOUT_MODE at: the board's first, then
 /// the others its address pins allow.
-async fn find(i2c: &mut BoardI2c) -> Option<u8> {
-    let mut mode = [0u8];
+async fn find(bus: &'static BusMutex) -> Option<u8> {
     let others = ADDRESSES.iter().copied().filter(|&a| a != TPS53647);
     for addr in core::iter::once(TPS53647).chain(others) {
-        if i2c.write_read(addr, &[0x20], &mut mode).await.is_ok() {
+        if regulator(bus, addr).get_vout_mode().await.is_ok() {
             return Some(addr);
         }
     }
@@ -86,7 +81,7 @@ impl Psu {
     /// Finds and checks the regulator and writes its phases and limits, its
     /// output parked at the table's floor.
     pub async fn init(&mut self) -> Result<(), Error> {
-        let addr = match find(&mut self.io).await {
+        let addr = match find(self.bus).await {
             Some(addr) => addr,
             None => {
                 defmt::warn!("no TPS53647");
@@ -130,14 +125,9 @@ impl Psu {
         Ok(())
     }
 
-    /// The fan at full speed, the output set to `mv` and turned on with the
-    /// chips' I/O supplies; waits for it to get there and returns the
-    /// voltage set.
+    /// The output set to `mv` and turned on with the chips' I/O supplies;
+    /// waits for it to get there and returns the voltage set.
     pub async fn on(&mut self, mv: u16) -> Result<u16, Error> {
-        self.io
-            .write(EMC2301, &[FAN1_SETTING, 0xFF])
-            .await
-            .map_err(tps53647::Error::Bus)?;
         let set = self.tps.set_vout(mv.min(VOUT_MAX_MV)).await?;
         // the voltage it starts at, as the one it goes to
         self.tps.set_vboot(set).await?;

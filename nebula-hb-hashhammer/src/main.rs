@@ -158,7 +158,7 @@ async fn main(spawner: Spawner) {
         vkk,
     );
     spawner.spawn(usb_task(device).unwrap());
-    spawner.spawn(cooling::cooling_task(bus::device(bus), led).unwrap());
+    spawner.spawn(cooling::cooling_task(bus, led).unwrap());
     spawner.spawn(chain::chain_task(hw, server.sender()).unwrap());
 
     loop {

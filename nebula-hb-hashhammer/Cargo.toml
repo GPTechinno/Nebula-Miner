@@ -34,6 +34,7 @@ embassy-usb = { version = "0.6", features = ["defmt"] }
 embedded-hal = "1.0"
 embedded-hal-async = "1.0"
 embedded-io-async = "0.7"
+emc230x = { version = "0.8", features = ["defmt"] }
 fugit = "0.6"
 nebula-hicd = { path = "../nebula-hicd", features = ["defmt"] }
 panic-probe = { version = "1.0", features = ["print-defmt"] }
@@ -42,6 +43,8 @@ portable-atomic = { version = "1.15", features = ["critical-section"] }
 postcard-rpc = { git = "https://github.com/jamesmunns/postcard-rpc", rev = "2469ebc614108ac2ab68d923d50c8da4c9f3e91d", features = ["embassy-usb-0_6-server"] }
 smbus-adapter = "0.1"
 static_cell = "2.1.1"
+tmp1075 = { version = "0.2", default-features = false, features = ["async", "defmt"] }
+tmp464 = { version = "0.1", default-features = false, features = ["async", "defmt-03"] }
 tps53647 = "0.1"
 
 [profile.release]

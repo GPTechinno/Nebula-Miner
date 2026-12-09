@@ -16,16 +16,16 @@ use embassy_sync::{
     blocking_mutex::raw::CriticalSectionRawMutex, channel::Channel, signal::Signal,
 };
 use embassy_time::{Delay, Duration, Instant, Timer, with_timeout};
-use embedded_hal_async::i2c::I2c;
 use fugit::HertzU64;
 use nebula_hicd::{ChainConfig, ChainError, Job, Share, ShareTopic, StartResult};
 use postcard_rpc::{header::VarSeq, server::Sender};
+use tmp464::AsyncTMP464;
 
 use crate::{
     app::AppTx,
     board::{ASIC_BAUDRATE, ASIC_CNT, ASIC_FAST_BAUDRATE, FREQ_MHZ, TMP468, VDD_MV},
     bus::{self, BoardI2c, BusMutex},
-    diodes, expander,
+    cooling, diodes, expander,
     link::Link,
     power::Psu,
     status,
@@ -104,8 +104,9 @@ async fn supervise(hw: &mut Hw, board: &mut Board) {
     match (*board, powered) {
         (Board::Off, true) => {
             hw.link.connect().await;
-            let mut probe = [0u8];
-            let tmp468 = hw.i2c.write_read(TMP468, &[0xFE], &mut probe).await.is_ok();
+            let tmp468 = AsyncTMP464::with_address(bus::device(hw.bus), TMP468)
+                .await
+                .is_ok();
             let ads1115 = diodes::present(&mut hw.i2c).await;
             if tmp468 || !ads1115 {
                 defmt::error!(
@@ -247,6 +248,12 @@ async fn run(hw: &mut Hw, config: ChainConfig, sender: &Sender<AppTx>) -> Option
         s.asic_cnt = 0;
     });
     hw.resetn.set_low();
+    // never a core supply without full cooling
+    if !cooling::full_speed(hw.bus).await {
+        defmt::error!("fan controller unset: no supply");
+        STARTED.signal(Err(ChainError::Power));
+        return None;
+    }
     if let Err(e) = hw.psu.on(vdd_mv).await {
         defmt::error!("TPS53647: {}", defmt::Debug2Format(&e));
         STARTED.signal(Err(ChainError::Power));
