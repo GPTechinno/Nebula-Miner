@@ -1,0 +1,77 @@
+//! The Forge Axe: four BM1370 in parallel on UART1, their supply from a
+//! three-phase TPS53647, the boards' sensors, fan controller, supervisor and
+//! EEPROMs, all on I2C1.
+
+use embassy_time::Duration;
+
+pub const BOARD: &str = "Forge Axe";
+pub const ASIC: &str = "BM1370";
+pub const ASIC_CNT: usize = 4;
+
+/// The chain's own supply and frequency.
+pub const VDD_MV: u16 = 1150;
+pub const FREQ_MHZ: u16 = 600;
+
+/// I2C addresses on I2C1.
+/// The supervisor, which holds the board in reset without a heartbeat.
+pub const SLG46826: u8 = 0x08;
+/// The PSU board's EEPROM.
+pub const EEPROM_PSU: u8 = 0x0B;
+/// The fan controller, two fans.
+pub const EMC2302: u8 = 0x2E;
+/// The hashboard's temperature.
+pub const TMP102_HB: u8 = 0x48;
+/// The PSU board's temperature.
+pub const TMP102_PSU: u8 = 0x49;
+/// Its local channel and the dies of chips 0 to 3 on remote channels 1 to 4.
+pub const TMP464: u8 = 0x4A;
+/// The control board's EEPROM.
+pub const EEPROM_CB: u8 = 0x50;
+/// The front panel's EEPROM.
+pub const EEPROM_FP: u8 = 0x51;
+/// The hashboard's EEPROM.
+pub const EEPROM_HB: u8 = 0x57;
+/// The chips' supply.
+pub const TPS53647: u8 = 0x71;
+
+/// The I2C bus runs at 100 kHz.
+pub const I2C_HZ: u32 = 100_000;
+
+/// The chips' serial line at reset, and once set up (25 MHz / (8 × 6)).
+pub const ASIC_BAUDRATE: u32 = 115_200;
+pub const ASIC_FAST_BAUDRATE: u32 = 520_833;
+
+/// The regulator's phases.
+pub const PHASES: tps53647::PhaseCount = tps53647::PhaseCount::Three;
+/// The highest supply the chips get, mV.
+pub const VOUT_MAX_MV: u16 = 1200;
+/// The supply the regulator is left at while off, the VID table's floor, mV.
+pub const VOUT_PARK_MV: u16 = 250;
+/// The regulator's over-temperature fault and warning, °C.
+pub const OT_FAULT_C: f32 = 115.0;
+pub const OT_WARN_C: f32 = 95.0;
+/// The regulator's input over-voltage fault, V: a 12 V input.
+pub const VIN_OV_FAULT_V: f32 = 14.0;
+/// How long VR_RDY has after the regulator is enabled.
+pub const VR_RDY_DELAY: Duration = Duration::from_millis(10);
+
+/// The supervisor's heartbeat: its virtual input pulsed high this long,
+/// this often.
+pub const HEARTBEAT_REG: u8 = 0x7A;
+pub const HEARTBEAT_HIGH: Duration = Duration::from_millis(100);
+pub const HEARTBEAT_PERIOD: Duration = Duration::from_secs(5);
+
+/// The chain is stopped above these temperatures, in hundredths of °C.
+pub const MAX_DIE_TEMP: i16 = 11_000;
+pub const MAX_BOARD_TEMP: i16 = 75_00;
+/// The fans keep the hottest board reading at this temperature, in
+/// hundredths of °C.
+pub const FAN_TARGET: i16 = 47_00;
+/// The fans run at full speed from these temperatures on, in hundredths of
+/// °C.
+pub const FAN_FULL_DIE: i16 = 95_00;
+pub const FAN_FULL_BOARD: i16 = 70_00;
+/// The fans never run slower than this, in percent.
+pub const FAN_MIN_PCT: u8 = 20;
+/// How often the sensors are read and the fans set.
+pub const COOLING_PERIOD: Duration = Duration::from_secs(1);

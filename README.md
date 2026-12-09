@@ -9,6 +9,7 @@ endpoints per board, compatible with poststation).
 |---|---|
 | `nebula-hicd` | The interface: endpoints (`nebula/info`, `nebula/chain/start`, `nebula/chain/stop`, `nebula/status`), topics (`nebula/job` to the board, `nebula/share` from it) and their types |
 | `nebula-hb-emberone` | The hashboard firmware, for the [emberOne/00](https://github.com/256-Foundation/emberone00-pcb)'s RP2040 (embassy-rp): its chain of twelve BM1362 through bm13xx-rs, its TPS546D24A over PMBus, its TMP1075 and TMP451, its LED |
+| `nebula-hb-forgeaxe` | The hashboard firmware for the Braiins Forge Axe's RP2350B (embassy-rp), on its own USB port: its four BM1370 in parallel through bm13xx-rs, its three-phase TPS53647 over PMBus, its TMP102s and TMP464 (the four dies), its two fans on an EMC2302, the SLG46826 supervisor's heartbeat, its LED ring and status LEDs; the boards' EEPROMs logged |
 | `nebula-host` | The control board's side, `no_std` and without I/O: the frames, a `Session` per hashboard (info, chain start, jobs, status), the shares' header, hash and difficulty |
 | `nebula-cb` | The control board firmware, for a NUCLEO-H743ZI2 (embassy `main` for its USB host, which ends an OUT transfer of whole packets with a zero-length packet and gives the H7 its 16 host channels since embassy-rs/embassy#7718 and #7726): up to seven hashboards on the OTG FS port (CN13), alone or behind a hub; a Stratum V1 pool (`stratum-v1`) over Ethernet; each board gets its own extranonce2, its nonces that meet the pool's difficulty are submitted |
 | `nebula-hb-emberone-emu` | The emberOne/00 on `rp2040-rax`: the RP2040 running the hashboard firmware, its chain of BM1362, regulator, sensors and LED; `nebula-hb-emberone-emu` runs boards against `nebula-host` sessions and checks every share, in a window |
@@ -22,7 +23,8 @@ endpoints per board, compatible with poststation).
 ## Building
 
 The flake's shell (`nix develop`, or direnv's `use flake`) has all of it: stable Rust from
-`rust-toolchain.toml` with the `thumbv6m-none-eabi` and `thumbv7em-none-eabihf` targets, probe-rs,
+`rust-toolchain.toml` with the `thumbv6m-none-eabi`, `thumbv8m.main-none-eabihf`, `thumbv7em-none-eabihf` and
+`riscv32imafc-unknown-none-elf` targets, probe-rs,
 picotool and just for the firmware; for the emulators' windows
 ([BLIT](https://github.com/nicoburniske/blit) 0.1 from crates.io), the Wayland and fontconfig
 libraries they open and the DejaVu fonts they embed at build time (`NEBULA_EMU_FONT`,
@@ -30,6 +32,7 @@ libraries they open and the DejaVu fonts they embed at build time (`NEBULA_EMU_F
 
 ```sh
 cd nebula-hb-emberone && cargo build --release    # then: cargo run --release (picotool, USB boot)
+cd nebula-hb-forgeaxe && cargo build --release    # the same, the RP2350 in its USB boot loader
 cd nebula-cb && POOL_USER=<address>.<worker> cargo build --release    # cargo run: probe-rs
 ```
 

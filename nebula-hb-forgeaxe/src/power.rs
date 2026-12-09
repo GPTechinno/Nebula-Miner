@@ -1,0 +1,168 @@
+//! The chips' supply: a TPS53647 on PMBus in VR12.0 VID mode, its ENABLE
+//! pin (`PWR_EN`) and its power-good output (`VR_RDY`).
+
+use embassy_rp::gpio::{Input, Output};
+use embassy_time::{Duration, Instant, Timer};
+use embedded_hal_async::i2c::I2c;
+use pmbus_adapter::PmbusAdaptor;
+use smbus_adapter::SmbusAdaptor;
+use tps53647::{ADDRESSES, DEVICE_CODE, Tps53647, VidTable};
+
+use crate::{
+    board::{
+        OT_FAULT_C, OT_WARN_C, PHASES, TPS53647, VIN_OV_FAULT_V, VOUT_MAX_MV, VOUT_PARK_MV,
+        VR_RDY_DELAY,
+    },
+    bus::BoardI2c,
+    supervisor,
+};
+
+/// How long the output has to reach its voltage.
+const VOUT_TIMEOUT: Duration = Duration::from_secs(2);
+
+pub type Error = tps53647::Error<<BoardI2c as embedded_hal_async::i2c::ErrorType>::Error>;
+
+/// What the regulator measures.
+#[derive(Clone, Copy, Default)]
+pub struct Reading {
+    pub vin_mv: u32,
+    pub vout_mv: u32,
+    pub iout_ma: u32,
+}
+
+pub struct Psu {
+    tps: Tps53647<BoardI2c>,
+    pwr_en: Output<'static>,
+    vr_rdy: Input<'static>,
+    /// Set up: VID table checked, phases and limits written.
+    ready: bool,
+}
+
+/// The address the regulator answers VOUT_MODE at: the board's first, then
+/// the others its address pins allow.
+async fn find(i2c: &mut BoardI2c) -> Option<u8> {
+    let mut mode = [0u8];
+    let others = ADDRESSES.iter().copied().filter(|&a| a != TPS53647);
+    for addr in core::iter::once(TPS53647).chain(others) {
+        if i2c.write_read(addr, &[0x20], &mut mode).await.is_ok() {
+            return Some(addr);
+        }
+    }
+    None
+}
+
+impl Psu {
+    /// The regulator off, at whichever address it answers.
+    pub async fn new(
+        mut i2c: BoardI2c,
+        mut pwr_en: Output<'static>,
+        vr_rdy: Input<'static>,
+    ) -> Self {
+        pwr_en.set_low();
+        let addr = match find(&mut i2c).await {
+            Some(addr) => {
+                if addr != TPS53647 {
+                    defmt::warn!("TPS53647 at {=u8:#04x}, not {=u8:#04x}", addr, TPS53647);
+                }
+                addr
+            }
+            None => {
+                defmt::warn!("no TPS53647");
+                TPS53647
+            }
+        };
+        let pmbus = PmbusAdaptor::new(SmbusAdaptor::new(i2c));
+        Self {
+            tps: Tps53647::new(pmbus, addr),
+            pwr_en,
+            vr_rdy,
+            ready: false,
+        }
+    }
+
+    pub fn ready(&self) -> bool {
+        self.ready
+    }
+
+    /// Checks the regulator and writes its phases and limits, its output
+    /// parked at the table's floor; starts the supervisor's heartbeat.
+    pub async fn init(&mut self) -> Result<(), Error> {
+        match self.tps.get_device_code().await {
+            Ok(DEVICE_CODE) => {}
+            Ok(code) => defmt::warn!("TPS53647: device code {=u16:#06x}", code),
+            Err(e) => return Err(e),
+        }
+        let table = self.tps.init().await?;
+        if table != VidTable::Vr12_0 {
+            defmt::error!("TPS53647: not in VR12.0");
+            return Err(tps53647::Error::InvalidData);
+        }
+        self.tps.set_phase_count(PHASES).await?;
+        self.tps.set_vout_max(VOUT_MAX_MV).await?;
+        self.tps.set_ot_fault_limit(OT_FAULT_C).await?;
+        self.tps.set_ot_warn_limit(OT_WARN_C).await?;
+        self.tps.set_vin_ov_fault_limit(VIN_OV_FAULT_V).await?;
+        self.tps.set_vout(VOUT_PARK_MV).await?;
+        self.tps.clear_faults().await?;
+        self.ready = true;
+        defmt::info!("TPS53647 at {=u8:#04x} set up", self.tps.addr());
+        supervisor::start();
+        Ok(())
+    }
+
+    /// Sets the output to `mv`, turns it on after a heartbeat, and waits for
+    /// it to get there; returns the voltage set.
+    pub async fn on(&mut self, mv: u16) -> Result<u16, Error> {
+        let set = self.tps.set_vout(mv.min(VOUT_MAX_MV)).await?;
+        if !supervisor::wait_pulse().await {
+            defmt::warn!("no heartbeat before the regulator's enable");
+        }
+        self.pwr_en.set_high();
+        self.tps.turn_on().await?;
+        Timer::after(VR_RDY_DELAY).await;
+        if self.vr_rdy.is_low() {
+            defmt::warn!(
+                "VR_RDY low {=u64} ms after the enable",
+                VR_RDY_DELAY.as_millis()
+            );
+        }
+        let deadline = Instant::now() + VOUT_TIMEOUT;
+        loop {
+            Timer::after_millis(20).await;
+            let vout = self.tps.read_vout().await?;
+            // within 5 %
+            if u32::from(vout.abs_diff(set)) * 20 <= u32::from(set) {
+                defmt::info!("VDD {=u16} mV", vout);
+                return Ok(set);
+            }
+            if Instant::now() >= deadline {
+                defmt::error!("VDD {=u16} mV, {=u16} mV asked", vout, set);
+                return Err(tps53647::Error::InvalidData);
+            }
+        }
+    }
+
+    /// Turns the output off and parks it.
+    pub async fn off(&mut self) {
+        if self.ready
+            && let Err(e) = self.tps.turn_off().await
+        {
+            defmt::warn!("TPS53647 off: {}", defmt::Debug2Format(&e));
+        }
+        self.pwr_en.set_low();
+        if self.ready {
+            let _ = self.tps.set_vout(VOUT_PARK_MV).await;
+        }
+    }
+
+    pub async fn read(&mut self) -> Result<Reading, Error> {
+        let vin = self.tps.read_vin().await?;
+        let vout = self.tps.read_vout().await?;
+        let iout = self.tps.read_iout().await?;
+        Ok(Reading {
+            vin_mv: (vin.max(0.0) * 1000.0) as u32,
+            vout_mv: u32::from(vout),
+            iout_ma: (iout.max(0.0) * 1000.0) as u32,
+        })
+    }
+}
