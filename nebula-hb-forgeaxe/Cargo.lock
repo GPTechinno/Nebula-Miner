@@ -104,6 +104,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bitfield-struct"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8769c4854c5ada2852ddf6fd09d15cf43d4c2aaeccb4de6432f5402f08a6003b"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "bitflags"
 version = "1.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1203,6 +1214,7 @@ dependencies = [
  "pmbus-adapter",
  "portable-atomic",
  "postcard-rpc",
+ "slg4682x",
  "smart-leds",
  "smbus-adapter",
  "static_cell",
@@ -1757,6 +1769,17 @@ name = "siphasher"
 version = "1.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
+
+[[package]]
+name = "slg4682x"
+version = "0.1.1"
+source = "git+https://github.com/Georges760/slg4682x?branch=no-std-eeprom-async#f57d46d07b1c71e33becf7dbb2b7b28e58967f77"
+dependencies = [
+ "bitfield-struct",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "maybe-async-cfg",
+]
 
 [[package]]
 name = "smallvec"

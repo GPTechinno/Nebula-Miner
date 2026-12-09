@@ -13,10 +13,10 @@ pub const VDD_MV: u16 = 1150;
 pub const FREQ_MHZ: u16 = 600;
 
 /// I2C addresses on I2C1.
-/// The supervisor, which holds the board in reset without a heartbeat.
-pub const SLG46826: u8 = 0x08;
-/// The PSU board's EEPROM.
-pub const EEPROM_PSU: u8 = 0x0B;
+/// The supervisor, an SLG46826 that holds the board in reset without a
+/// heartbeat: its control code, its registers at 0x08 and its EEPROM block,
+/// the PSU board's record, at 0x0B.
+pub const SLG46826: u8 = 1;
 /// The fan controller, two fans.
 pub const EMC2302: u8 = 0x2E;
 // The hashboard's TMP102 at 0x48 (its address pin low), the PSU board's at
@@ -53,9 +53,9 @@ pub const VIN_OV_FAULT_V: f32 = 14.0;
 /// How long VR_RDY has after the regulator is enabled.
 pub const VR_RDY_DELAY: Duration = Duration::from_millis(10);
 
-/// The supervisor's heartbeat: its virtual input pulsed high this long,
-/// this often.
-pub const HEARTBEAT_REG: u8 = 0x7A;
+/// The supervisor's heartbeat: its virtual inputs' register, set to 1 for
+/// this long, this often.
+pub const HEARTBEAT_REG: usize = 0x7A;
 pub const HEARTBEAT_HIGH: Duration = Duration::from_millis(100);
 pub const HEARTBEAT_PERIOD: Duration = Duration::from_secs(5);
 

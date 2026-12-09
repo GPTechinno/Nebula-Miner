@@ -10,13 +10,14 @@
 //! | 254-255 | CRC-16/IBM-3740 of bytes 0-253, little-endian           |
 //!
 //! The control board's, the front panel's and the hashboard's are 2-kbit
-//! 24x EEPROMs (`eeprom24x`); the PSU board's is the SLG46826's EEPROM block.
+//! 24x EEPROMs (`eeprom24x`); the PSU board's is the SLG46826's EEPROM block
+//! (`slg4682x`).
 
 use eeprom24x::{Eeprom24x, SlaveAddr};
-use embedded_hal_async::i2c::I2c;
+use slg4682x::i2c_comm::Slg46824x;
 
 use crate::{
-    board::{EEPROM_CB, EEPROM_FP, EEPROM_HB, EEPROM_PSU},
+    board::{EEPROM_CB, EEPROM_FP, EEPROM_HB, SLG46826},
     bus::{self, BusMutex},
 };
 
@@ -52,20 +53,16 @@ async fn read_24x(bus: &'static BusMutex, addr: u8) -> Option<[u8; LEN]> {
     eeprom.read_data(0, &mut rec).await.ok().map(|()| rec)
 }
 
-/// The record of the SLG46826's EEPROM block: one byte of word address,
-/// then the whole block.
-async fn read_slg(bus: &'static BusMutex, addr: u8) -> Option<[u8; LEN]> {
+/// The record of the SLG46826's EEPROM block.
+async fn read_slg(bus: &'static BusMutex) -> Option<[u8; LEN]> {
+    let mut slg = Slg46824x::new(bus::device(bus), SLG46826)?;
     let mut rec = [0u8; LEN];
-    bus::device(bus)
-        .write_read(addr, &[0x00], &mut rec)
-        .await
-        .ok()
-        .map(|()| rec)
+    slg.read_eeprom(0, &mut rec).await.ok().map(|()| rec)
 }
 
-fn log(name: &str, addr: u8, rec: Option<[u8; LEN]>) {
+fn log(name: &str, rec: Option<[u8; LEN]>) {
     let Some(rec) = rec else {
-        defmt::warn!("{=str} EEPROM at {=u8:#04x}: no answer", name, addr);
+        defmt::warn!("{=str} EEPROM: no answer", name);
         return;
     };
     if &rec[..2] != b"Br" {
@@ -87,8 +84,8 @@ fn log(name: &str, addr: u8, rec: Option<[u8; LEN]>) {
 
 /// Logs what each board's EEPROM names.
 pub async fn log_all(bus: &'static BusMutex) {
-    log("hashboard", EEPROM_HB, read_24x(bus, EEPROM_HB).await);
-    log("PSU", EEPROM_PSU, read_slg(bus, EEPROM_PSU).await);
-    log("control board", EEPROM_CB, read_24x(bus, EEPROM_CB).await);
-    log("front panel", EEPROM_FP, read_24x(bus, EEPROM_FP).await);
+    log("hashboard", read_24x(bus, EEPROM_HB).await);
+    log("PSU", read_slg(bus).await);
+    log("control board", read_24x(bus, EEPROM_CB).await);
+    log("front panel", read_24x(bus, EEPROM_FP).await);
 }

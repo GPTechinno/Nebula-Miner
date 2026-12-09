@@ -3,15 +3,25 @@
 //! regulator is set up, and keeps a running board alive: it never brings
 //! one up.
 
+use core::ops::RangeInclusive;
 use embassy_futures::select::{Either, select};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
+
 use embassy_time::{Duration, Ticker, Timer, with_timeout};
-use embedded_hal_async::i2c::I2c;
+use slg4682x::i2c_comm::Slg46824x;
 
 use crate::{
     board::{HEARTBEAT_HIGH, HEARTBEAT_PERIOD, HEARTBEAT_REG, SLG46826},
     bus::BoardI2c,
 };
+
+type Slg = Slg46824x<BoardI2c>;
+type SlgError = slg4682x::Error<<BoardI2c as embedded_hal_async::i2c::ErrorType>::Error>;
+
+/// The heartbeat register's bits, most significant first as the driver
+/// takes them: a whole byte, written as such.
+#[allow(clippy::reversed_empty_ranges)]
+const HEARTBEAT_BITS: RangeInclusive<usize> = HEARTBEAT_REG * 8 + 7..=HEARTBEAT_REG * 8;
 
 /// Starts the heartbeat.
 static START: Signal<CriticalSectionRawMutex, ()> = Signal::new();
@@ -36,23 +46,22 @@ pub async fn pulse_now() -> bool {
 
 /// Drives the input low, high for a while, then low again: the first write
 /// makes the second a rising edge whatever the input was left at.
-async fn pulse(
-    i2c: &mut BoardI2c,
-) -> Result<(), <BoardI2c as embedded_hal_async::i2c::ErrorType>::Error> {
-    i2c.write(SLG46826, &[HEARTBEAT_REG, 0x00]).await?;
-    i2c.write(SLG46826, &[HEARTBEAT_REG, 0x01]).await?;
+async fn pulse(slg: &mut Slg) -> Result<(), SlgError> {
+    slg.write_ram_masked(HEARTBEAT_BITS, 0x00).await?;
+    slg.write_ram_masked(HEARTBEAT_BITS, 0x01).await?;
     Timer::after(HEARTBEAT_HIGH).await;
-    i2c.write(SLG46826, &[HEARTBEAT_REG, 0x00]).await
+    slg.write_ram_masked(HEARTBEAT_BITS, 0x00).await
 }
 
 #[embassy_executor::task]
-pub async fn supervisor_task(mut i2c: BoardI2c) {
+pub async fn supervisor_task(i2c: BoardI2c) {
+    let mut slg = Slg::new(i2c, SLG46826).unwrap();
     START.wait().await;
     defmt::info!("supervisor: heartbeat started");
     let mut ticker = Ticker::every(HEARTBEAT_PERIOD);
     let mut failing = false;
     loop {
-        match pulse(&mut i2c).await {
+        match pulse(&mut slg).await {
             Ok(()) => {
                 if failing {
                     defmt::info!("supervisor: heartbeat back");
@@ -62,7 +71,7 @@ pub async fn supervisor_task(mut i2c: BoardI2c) {
             }
             Err(e) => {
                 if !failing {
-                    defmt::error!("supervisor: heartbeat failed: {}", e);
+                    defmt::error!("supervisor: heartbeat failed: {}", defmt::Debug2Format(&e));
                     failing = true;
                 }
             }
