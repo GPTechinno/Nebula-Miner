@@ -1,0 +1,62 @@
+[package]
+name = "nebula-hb-nerdqaxe"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+bm1370 = { version = "0.5", features = ["defmt"] }
+bm13xx-asic = { version = "0.5", features = ["defmt"] }
+bm13xx-chain = { version = "0.5", features = ["defmt"] }
+bm13xx-protocol = { version = "0.5", features = ["defmt"] }
+cortex-m = { version = "0.7.7", features = ["inline-asm"] }
+cortex-m-rt = "0.7.7"
+defmt = "1.2"
+defmt-rtt = "1.3"
+embassy-embedded-hal = { version = "0.6", features = ["defmt"] }
+embassy-executor = { version = "0.10", features = [
+    "platform-cortex-m",
+    "executor-thread",
+    "executor-interrupt",
+    "defmt",
+] }
+embassy-futures = "0.1.2"
+embassy-rp = { version = "0.10", features = [
+    "rp2040",
+    "defmt",
+    "unstable-pac",
+    "time-driver",
+    "critical-section-impl",
+] }
+embassy-sync = { version = "0.8", features = ["defmt"] }
+embassy-time = { version = "0.5.1", features = ["defmt", "defmt-timestamp-uptime"] }
+embassy-usb = { version = "0.6", features = ["defmt"] }
+embedded-hal = "1.0"
+embedded-hal-async = "1.0"
+embedded-io-async = "0.7"
+emc230x = { version = "0.8", features = ["defmt"] }
+fugit = "0.6"
+nebula-hicd = { path = "../nebula-hicd", features = ["defmt"] }
+panic-probe = { version = "1.0", features = ["print-defmt"] }
+pmbus-adapter = "0.1"
+portable-atomic = { version = "1.15", features = ["critical-section"] }
+postcard-rpc = { git = "https://github.com/jamesmunns/postcard-rpc", rev = "2469ebc614108ac2ab68d923d50c8da4c9f3e91d", features = ["embassy-usb-0_6-server"] }
+smbus-adapter = "0.1"
+static_cell = "2.1.1"
+tmp1075 = { version = "0.2", default-features = false, features = ["async", "defmt"] }
+tps53647 = "0.1"
+tps546 = "0.1"
+
+[profile.release]
+debug = 2
+lto = true
+opt-level = "s"
+codegen-units = 1
+incremental = false
+
+# until the crates.io releases: smbus-adapter's block reads without their byte count
+# (and heapless 0.9), with the pmbus crates on them
+[patch.crates-io]
+smbus-adapter = { git = "https://github.com/Georges760/smbus-adapter", branch = "update-deps-and-block-read" }
+pmbus-adapter = { git = "https://github.com/GPTechinno/pmbus-adapter", branch = "heapless-0.9" }
+tps546 = { git = "https://github.com/GPTechinno/tps546", branch = "heapless-0.9" }
