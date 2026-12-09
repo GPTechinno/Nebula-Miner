@@ -1590,6 +1590,7 @@ dependencies = [
  "nebula-hb-emberone-emu",
  "nebula-hb-forgeaxe-emu",
  "nebula-hb-hashhammer-emu",
+ "nebula-hb-nerdqaxe-emu",
  "nebula-test-pool",
  "nebula-usb-hub",
  "rp2040-rax",
@@ -1647,6 +1648,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "nebula-hb-nerdqaxe-emu"
+version = "0.1.0"
+dependencies = [
+ "blit-desktop",
+ "blit-gui",
+ "blit-gui-widget",
+ "blit-ui",
+ "nebula-hb-emberone-emu",
+ "nebula-hb-forgeaxe-emu",
+ "nebula-hicd",
+ "nebula-host",
+ "png",
+ "rp2040-rax",
+ "sha2",
+]
+
+[[package]]
 name = "nebula-hicd"
 version = "0.2.0"
 dependencies = [
@@ -1682,6 +1700,7 @@ dependencies = [
  "nebula-hb-emberone-emu",
  "nebula-hb-forgeaxe-emu",
  "nebula-hb-hashhammer-emu",
+ "nebula-hb-nerdqaxe-emu",
  "rp2040-rax",
  "rp2350-rax",
 ]

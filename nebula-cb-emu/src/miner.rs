@@ -45,7 +45,8 @@ pub struct Line {
 #[derive(Clone, Debug, Default)]
 pub struct PortView {
     pub board: View,
-    /// Its design: `emberOne/00`, `Forge Axe`, `HashHammer 4x70 v2`.
+    /// Its design: `emberOne/00`, `Forge Axe`, `HashHammer 4x70 v2`,
+    /// `NerdQAxe++`.
     pub name: &'static str,
     pub plugged: bool,
     /// Its USB address, 0 before the control board gives it one.
@@ -71,8 +72,9 @@ impl Miner {
         let cb_elf = read(&o.cb)?;
         let mut boards = Vec::new();
         let mut hb_logs = Vec::new();
-        // the RP2040's boot ROM, which the emberOne/00 and the HashHammer boot from
-        let rom = if o.hb.is_some() || o.hashhammer.is_some() {
+        // the RP2040's boot ROM, which the emberOne/00, the HashHammer and the
+        // NerdQAxe++ boot from
+        let rom = if o.hb.is_some() || o.hashhammer.is_some() || o.nerdqaxe.is_some() {
             rom_image(&read(&o.rom)?)?
         } else {
             Vec::new()
@@ -101,6 +103,14 @@ impl Miner {
                 let id = 0xD7F0_4A70_0000_0000 + b as u64;
                 boards.push(Hashboard::hashhammer(rom.clone(), &hh_elf, id)?);
                 hb_logs.push(Logs::new(&hh_elf)?);
+            }
+        }
+        if let Some(nq) = &o.nerdqaxe {
+            let nq_elf = read(nq)?;
+            for b in 0..o.nerdqaxes {
+                let id = 0x4E51_A0E5_0000_0000 + b as u64;
+                boards.push(Hashboard::nerdqaxe(rom.clone(), &nq_elf, id)?);
+                hb_logs.push(Logs::new(&nq_elf)?);
             }
         }
         for board in &mut boards {

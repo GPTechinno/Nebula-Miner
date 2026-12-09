@@ -1,8 +1,9 @@
 //! The Nebula miner emulated: the control board (a NUCLEO-H743ZI2 on
 //! stm32h7-rax running `nebula-cb`), emberOne/00 hashboards (rp2040-rax
 //! running `nebula-hb-emberone`), Forge Axes (rp2350-rax running
-//! `nebula-hb-forgeaxe`, `--forgeaxe`) and HashHammer 4x70 v2 (rp2040-rax
-//! running `nebula-hb-hashhammer`, `--hashhammer`) on a USB hub on its OTG
+//! `nebula-hb-forgeaxe`, `--forgeaxe`), HashHammer 4x70 v2 (rp2040-rax
+//! running `nebula-hb-hashhammer`, `--hashhammer`) and NerdQAxe++ (rp2040-rax
+//! running `nebula-hb-nerdqaxe`, `--nerdqaxe`) on a USB hub on its OTG
 //! FS port, a network to the host, and a test Stratum V1 pool on the host.
 //!
 //! In a window by default: the NUCLEO and its LEDs, the hub's boards rendered
@@ -39,6 +40,9 @@ pub struct Options {
     /// The HashHammer's firmware, and how many.
     hashhammer: Option<String>,
     hashhammers: usize,
+    /// The NerdQAxe's firmware, and how many.
+    nerdqaxe: Option<String>,
+    nerdqaxes: usize,
     direct: bool,
     ms: u64,
     fast: bool,
@@ -55,8 +59,8 @@ pub struct Options {
 fn usage() -> String {
     "usage: nebula-cb-emu [--rom FILE] [--boards N] [--direct] [--ms N] [--fast] [--easy-bits N] \
      [--budget N] [--pool-port P | --no-pool] [--pool-diff D] [--job-s S] [--quiet] [--trace-net] \
-     [--headless] [--forgeaxe ELF] [--forgeaxes N] [--hashhammer ELF] [--hashhammers N] CB_ELF \
-     [HB_ELF]"
+     [--headless] [--forgeaxe ELF] [--forgeaxes N] [--hashhammer ELF] [--hashhammers N] \
+     [--nerdqaxe ELF] [--nerdqaxes N] CB_ELF [HB_ELF]"
         .into()
 }
 
@@ -74,6 +78,8 @@ fn options() -> Result<Options, String> {
         forgeaxes: 1,
         hashhammer: None,
         hashhammers: 1,
+        nerdqaxe: None,
+        nerdqaxes: 1,
         direct: false,
         ms: 60_000,
         fast: false,
@@ -100,6 +106,8 @@ fn options() -> Result<Options, String> {
             "--forgeaxes" => o.forgeaxes = number(value("--forgeaxes")?)? as usize,
             "--hashhammer" => o.hashhammer = Some(value("--hashhammer")?),
             "--hashhammers" => o.hashhammers = number(value("--hashhammers")?)? as usize,
+            "--nerdqaxe" => o.nerdqaxe = Some(value("--nerdqaxe")?),
+            "--nerdqaxes" => o.nerdqaxes = number(value("--nerdqaxes")?)? as usize,
             "--direct" => o.direct = true,
             "--ms" => o.ms = number(value("--ms")?)?,
             "--fast" => o.fast = true,
@@ -134,13 +142,19 @@ fn options() -> Result<Options, String> {
     if o.hashhammer.is_none() {
         o.hashhammers = 0;
     }
+    if o.nerdqaxe.is_none() {
+        o.nerdqaxes = 0;
+    }
     if o.direct {
         // the first board alone
+        o.nerdqaxes = o
+            .nerdqaxes
+            .min(usize::from(o.boards + o.forgeaxes + o.hashhammers == 0));
         o.hashhammers = o.hashhammers.min(usize::from(o.boards + o.forgeaxes == 0));
         o.forgeaxes = o.forgeaxes.min(usize::from(o.boards == 0));
         o.boards = o.boards.min(1);
     }
-    if o.boards + o.forgeaxes + o.hashhammers > 7 {
+    if o.boards + o.forgeaxes + o.hashhammers + o.nerdqaxes > 7 {
         return Err("seven hashboards at most, the hub's ports".into());
     }
     Ok(o)

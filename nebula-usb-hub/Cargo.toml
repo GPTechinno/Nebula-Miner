@@ -11,3 +11,4 @@ rp2350-rax = { git = "https://github.com/GPTechinno/rp2350-rax", branch = "main"
 nebula-hb-emberone-emu = { path = "../nebula-hb-emberone-emu" }
 nebula-hb-forgeaxe-emu = { path = "../nebula-hb-forgeaxe-emu" }
 nebula-hb-hashhammer-emu = { path = "../nebula-hb-hashhammer-emu" }
+nebula-hb-nerdqaxe-emu = { path = "../nebula-hb-nerdqaxe-emu" }

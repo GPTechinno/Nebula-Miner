@@ -3,7 +3,7 @@ name = "nebula-cb-p4x-emu"
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
-description = "The Nebula control board on an M5Stack CoreP4X emulated, in a window: its ESP32-P4 on esp32p4-rax running nebula-cb-p4x, emberOne/00, Forge Axe and HashHammer 4x70 v2 hashboards on its USB-C host port"
+description = "The Nebula control board on an M5Stack CoreP4X emulated, in a window: its ESP32-P4 on esp32p4-rax running nebula-cb-p4x, emberOne/00, Forge Axe, HashHammer 4x70 v2 and NerdQAxe++ hashboards on its USB-C host port"
 
 [dependencies]
 # the ESP32-P4, by path while its USB OTG host exists only here; by git from
@@ -14,6 +14,7 @@ emu-net = { git = "https://github.com/GPTechinno/emu-net", branch = "main" }
 nebula-hb-emberone-emu = { path = "../nebula-hb-emberone-emu" }
 nebula-hb-forgeaxe-emu = { path = "../nebula-hb-forgeaxe-emu" }
 nebula-hb-hashhammer-emu = { path = "../nebula-hb-hashhammer-emu" }
+nebula-hb-nerdqaxe-emu = { path = "../nebula-hb-nerdqaxe-emu" }
 nebula-test-pool = { path = "../nebula-test-pool" }
 # the hub and the hashboards on the USB-C host port, shared with nebula-cb-emu
 nebula-usb-hub = { path = "../nebula-usb-hub" }

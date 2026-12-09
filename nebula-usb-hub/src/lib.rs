@@ -2,7 +2,7 @@
 //! and the hashboards' chips on its ports ([`Hub`]), or one alone
 //! ([`Direct`]): an RP2040 (rp2040-rax, [`Rp2040Port`]) or an RP2350
 //! (rp2350-rax, [`Rp2350Port`]), each a [`Device`]. The boards themselves, an
-//! emberOne/00, a Forge Axe or a HashHammer 4x70 v2, are
+//! emberOne/00, a Forge Axe, a HashHammer 4x70 v2 or a NerdQAxe++, are
 //! [`hashboard::Hashboard`]s.
 //!
 //! Both are a [`Bus`]: what a host controller's root port reaches, at full

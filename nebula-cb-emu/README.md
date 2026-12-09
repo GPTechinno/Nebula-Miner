@@ -54,8 +54,12 @@ their chain at their own supply and frequency, as every board does. With `--hash
 HashHammer 4x70 v2 too (`--hashhammers N`, 1 by default, after the Forge Axes, within the same
 seven): `nebula-hb-hashhammer-emu`'s, an RP2040 in their module's place on rp2040-rax, booted by
 the same boot ROM (`--rom`), running `nebula-hb-hashhammer`, their 12 V on; their four BM1370
-start after a frequency ramp of about 56 s. The window draws each board as its own emulator
-does.
+start after a frequency ramp of about 56 s. With `--nerdqaxe ELF`, NerdQAxe++ too (`--nerdqaxes
+N`, 1 by default, after the HashHammers, within the same seven): `nebula-hb-nerdqaxe-emu`'s, a
+Pico in their display module's place on rp2040-rax, booted by the same boot ROM, running
+`nebula-hb-nerdqaxe`, their 12 V on; their four BM1370 start at 1.2 V, then run at their own
+1.15 V and 600 MHz after a frequency ramp of about 56 s. The window draws each board as its own
+emulator does.
 
 The NUCLEO's Ethernet reaches a router on the host (DHCP, DNS, NAT; the host is 10.0.2.2), and a
 test Stratum V1 pool listens on 127.0.0.1:3333 (`--pool-port`, `--no-pool`): BIP 310 version

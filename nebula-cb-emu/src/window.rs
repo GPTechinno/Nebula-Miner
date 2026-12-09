@@ -25,6 +25,7 @@ use nebula_hb_emberone_emu::gui::{
 use nebula_hb_emberone_emu::pace::Pace;
 use nebula_hb_forgeaxe_emu::gui::board_card as forgeaxe_card;
 use nebula_hb_hashhammer_emu::gui::board_card as hashhammer_card;
+use nebula_hb_nerdqaxe_emu::gui::{board_card as nerdqaxe_card, board_picture as nerdqaxe_picture};
 use nebula_test_pool::Stats;
 use nebula_usb_hub::hashboard::View;
 use stm32h7_rax::devices::rcc::RESET_PIN;
@@ -248,6 +249,8 @@ struct App {
     logs: LogPane,
     filter: Filter,
     picture: Option<ImageHandle>,
+    /// The NerdQAxe++'s picture.
+    nerdqaxe_picture: Option<ImageHandle>,
 }
 
 const BOARD_WHITE: Color = Color::rgb(0xe8, 0xe8, 0xe3);
@@ -430,6 +433,7 @@ impl Application for App {
 
     fn new(proxy: EventLoopProxy<Wake>, _: TaskScope<Self>, ctx: &mut Ctx) -> Self {
         let picture = gui::board_picture(ctx);
+        let nerdqaxe_picture = nerdqaxe_picture(ctx);
         let (o, pool) = HANDOFF.lock().unwrap().take().expect("emulator handoff");
         let session = start(o, pool, move || {
             let _ = proxy.send_event(Wake);
@@ -441,6 +445,7 @@ impl Application for App {
             logs: LogPane::default(),
             filter: Filter::All,
             picture,
+            nerdqaxe_picture,
         }
     }
 
@@ -626,6 +631,15 @@ impl Application for App {
                     View::HashHammer(view) => {
                         hashhammer_card(ui, &title, view, SIDE, &[note], &buttons)
                     }
+                    View::NerdQAxe(view) => nerdqaxe_card(
+                        ui,
+                        self.nerdqaxe_picture.as_ref(),
+                        &title,
+                        view,
+                        SIDE,
+                        &[note],
+                        &buttons,
+                    ),
                 });
                 if clicked.is_some() {
                     plug = Some((b, !port.plugged));
@@ -696,7 +710,7 @@ impl Application for App {
 
 /// Opens the window with the miner of `o` running on `pool`, until it closes.
 pub fn run(o: Options, pool: Option<Arc<Mutex<Stats>>>) {
-    let rows = (o.boards + o.forgeaxes + o.hashhammers)
+    let rows = (o.boards + o.forgeaxes + o.hashhammers + o.nerdqaxes)
         .div_ceil(PER_ROW)
         .max(1);
     *HANDOFF.lock().unwrap() = Some((o, pool));
