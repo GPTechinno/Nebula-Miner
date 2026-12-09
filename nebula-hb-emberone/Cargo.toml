@@ -53,3 +53,10 @@ lto = true
 opt-level = "z"
 codegen-units = 1
 incremental = false
+
+# until the crates.io releases: smbus-adapter's block reads without their byte count
+# (and heapless 0.9), with the pmbus crates on them
+[patch.crates-io]
+smbus-adapter = { git = "https://github.com/Georges760/smbus-adapter", branch = "update-deps-and-block-read" }
+pmbus-adapter = { git = "https://github.com/GPTechinno/pmbus-adapter", branch = "heapless-0.9" }
+tps546 = { git = "https://github.com/GPTechinno/tps546", branch = "heapless-0.9" }

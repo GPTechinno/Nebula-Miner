@@ -1334,12 +1334,11 @@ dependencies = [
 [[package]]
 name = "pmbus-adapter"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "63464d412ff58112d17c1c4792955dd24b8c9525ec7c6dfefe0254d34346273a"
+source = "git+https://github.com/GPTechinno/pmbus-adapter?branch=heapless-0.9#67a5ff2d8c2d0a26fca6e9d459a17da7aaa428f4"
 dependencies = [
  "bitflags 2.13.2",
  "embedded-hal-async",
- "heapless 0.8.0",
+ "heapless 0.9.4",
  "smbus-adapter",
 ]
 
@@ -1710,11 +1709,10 @@ dependencies = [
 [[package]]
 name = "smbus-adapter"
 version = "0.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7ba1c0f7d9a1b8ddaa7b4451d8047b59c34abca29503325475d7cb72e7fca6ea"
+source = "git+https://github.com/Georges760/smbus-adapter?branch=update-deps-and-block-read#9fc503116fb47478192da94d552776715f29e857"
 dependencies = [
  "embedded-hal-async",
- "heapless 0.8.0",
+ "heapless 0.9.4",
 ]
 
 [[package]]
@@ -1875,12 +1873,11 @@ dependencies = [
 [[package]]
 name = "tps546"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "19ac4668dac2396c09cfe0031d614e69c8282444ec8738e4586235ae5e5819e9"
+source = "git+https://github.com/GPTechinno/tps546?branch=heapless-0.9#dfbc4bcbad7bd41c8b39f4003ba3c8320ff5c56a"
 dependencies = [
  "bitflags 2.13.2",
  "embedded-hal-async",
- "heapless 0.8.0",
+ "heapless 0.9.4",
  "pmbus-adapter",
 ]
 
