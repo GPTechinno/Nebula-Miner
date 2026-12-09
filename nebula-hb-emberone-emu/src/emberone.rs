@@ -12,7 +12,7 @@
 use rp2040_rax::{Config, Event, Rp2040, devices::Peripherals};
 
 use crate::{
-    bm13xx::Chain,
+    bm13xx::{Chain, Model},
     devices::{Shared, Tmp451, Tmp1075, Tps546},
     ws2812::Ws2812,
 };
@@ -74,7 +74,7 @@ impl EmberOne {
         }
         Ok(EmberOne {
             chip,
-            chain: Chain::new(ASIC_CNT),
+            chain: Chain::new(Model::BM1362, ASIC_CNT),
             tps,
             tmp1075,
             tmp451,

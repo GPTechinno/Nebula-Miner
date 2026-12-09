@@ -1,12 +1,14 @@
-//! A chain of BM1362 on the board's ASIC UART: command and job frames from
-//! the controller, register and nonce responses back.
+//! A chain of BM13xx on the board's ASIC UART (BM1362 or BM1370, a
+//! [`Model`]): command and job frames from the controller, register and nonce
+//! responses back.
 //!
 //! The chips answer the chip identification read, take their addresses and
 //! register writes, and hash the jobs that carry a block header. Each chip
-//! searches its own part of the nonce space (its address in nonce bits 17 to
-//! 24 when it rolls versions, 14 to 21 otherwise) and, with version rolling
-//! on, rolls the version bits of the mask, as the controller reads them back
-//! from a nonce. The hashing is done on the host, a few thousand hashes per
+//! searches its own part of the nonce space and, with version rolling on,
+//! rolls the version bits of the mask, as the controller reads them back from
+//! a nonce. A BM1362 puts its address in bits 17 to 24 of the nonce when it
+//! rolls versions, 14 to 21 otherwise; a BM1370 in bits 17 to 24 of the
+//! nonce's byte-swapped word, below the core that found it (bits 25 to 31). The hashing is done on the host, a few thousand hashes per
 //! [`Chain::update`]: far below what the chips hash, so a nonce at the usual
 //! ticket difficulties is rare; [`Chain::easy_bits`] reports the hashes with
 //! that many leading zero bits instead, which a real chip would not.
@@ -28,20 +30,55 @@ const CMD_READ_REG: u8 = 0x02;
 const CMD_INACTIVE: u8 = 0x03;
 const BROADCAST: u8 = 0x10;
 
-pub const BM1362_CHIP_ID: u16 = 0x1362;
-/// Hashes per clock cycle of a chip.
-pub const SMALL_CORES: f64 = 514.0;
-/// Bits of the small core ID in a nonce response's job byte.
-const SMALL_CORE_BITS: u32 = 3;
 /// Versions rolled per nonce, at most.
 const MAX_ROLLED: u32 = 16;
 
-/// What a chip draws while hashing at 525 MHz and 0.35 V, and powered
-/// without work, W.
-pub const HASHING_W: f64 = 8.0;
-pub const IDLE_W: f64 = 0.8;
-const NOMINAL_MHZ: f64 = 525.0;
-const NOMINAL_V: f64 = 0.35;
+/// What tells one chip from another.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Model {
+    pub chip_id: u16,
+    /// The chip identification register's low half at reset.
+    pub ident_low: u16,
+    /// Hashes per clock cycle of a chip.
+    pub small_cores: f64,
+    /// Bits of the small core ID in a nonce response's job byte.
+    pub small_core_bits: u32,
+    /// The chip's address sits in the nonce's byte-swapped word, below the
+    /// core that found it.
+    pub swapped_nonce: bool,
+    /// What a chip draws while hashing at `nominal_mhz` and `nominal_v`,
+    /// and powered without work, W.
+    pub hashing_w: f64,
+    pub idle_w: f64,
+    pub nominal_mhz: f64,
+    pub nominal_v: f64,
+}
+
+impl Model {
+    pub const BM1362: Model = Model {
+        chip_id: 0x1362,
+        ident_low: 0x0300,
+        small_cores: 514.0,
+        small_core_bits: 3,
+        swapped_nonce: false,
+        hashing_w: 8.0,
+        idle_w: 0.8,
+        nominal_mhz: 525.0,
+        nominal_v: 0.35,
+    };
+    /// 18.4 W at 600 MHz and 1.15 V: 15 J/TH.
+    pub const BM1370: Model = Model {
+        chip_id: 0x1370,
+        ident_low: 0x0000,
+        small_cores: 2040.0,
+        small_core_bits: 4,
+        swapped_nonce: true,
+        hashing_w: 18.4,
+        idle_w: 2.0,
+        nominal_mhz: 600.0,
+        nominal_v: 1.15,
+    };
+}
 
 /// CRC-5 of the chips (polynomial 0x05, initial value 0x1f, MSB first).
 pub fn crc5(data: &[u8]) -> u8 {
@@ -117,9 +154,12 @@ struct Chip {
 }
 
 impl Chip {
-    fn new() -> Self {
+    fn new(model: &Model) -> Self {
         let mut regs = BTreeMap::new();
-        regs.insert(CHIP_ID, u32::from(BM1362_CHIP_ID) << 16 | 0x0300);
+        regs.insert(
+            CHIP_ID,
+            u32::from(model.chip_id) << 16 | u32::from(model.ident_low),
+        );
         regs.insert(PLL0_PARAMETER, 0xc054_0165);
         regs.insert(TICKET_MASK, 0);
         regs.insert(MIDSTATE_CALC, 0x0000_ffff);
@@ -143,6 +183,7 @@ impl Chip {
 }
 
 pub struct Chain {
+    model: Model,
     chips: Vec<Chip>,
     rx: Vec<u8>,
     /// Bytes for the controller.
@@ -162,9 +203,10 @@ pub struct Chain {
 }
 
 impl Chain {
-    pub fn new(count: usize) -> Self {
+    pub fn new(model: Model, count: usize) -> Self {
         Chain {
-            chips: (0..count).map(|_| Chip::new()).collect(),
+            chips: (0..count).map(|_| Chip::new(&model)).collect(),
+            model,
             rx: Vec::new(),
             tx: VecDeque::new(),
             jobs: BTreeMap::new(),
@@ -181,12 +223,31 @@ impl Chain {
     /// Holds the chips in reset, or releases them.
     pub fn set_reset(&mut self, reset: bool) {
         if reset && !self.in_reset {
-            self.chips.iter_mut().for_each(|c| *c = Chip::new());
+            let model = self.model;
+            self.chips.iter_mut().for_each(|c| *c = Chip::new(&model));
             self.jobs.clear();
             self.current_job = None;
             self.rx.clear();
         }
         self.in_reset = reset;
+    }
+
+    /// Register `reg` of chip `chip` (from the first of the chain), as last
+    /// written; `None` in reset or before any write.
+    pub fn register(&self, chip: usize, reg: u8) -> Option<u32> {
+        if self.in_reset {
+            return None;
+        }
+        self.chips.get(chip)?.regs.get(&reg).copied()
+    }
+
+    /// The chips in the chain.
+    pub fn len(&self) -> usize {
+        self.chips.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.chips.is_empty()
     }
 
     /// The chips hash: out of reset, with a job.
@@ -203,7 +264,7 @@ impl Chain {
     pub fn hashrate(&self) -> f64 {
         self.chips
             .iter()
-            .map(|c| c.frequency_mhz() * 1e6 * SMALL_CORES)
+            .map(|c| c.frequency_mhz() * 1e6 * self.model.small_cores)
             .sum()
     }
 
@@ -212,14 +273,15 @@ impl Chain {
         if self.in_reset {
             return 0.0;
         }
-        let v2 = (vcore / NOMINAL_V).powi(2);
+        let m = &self.model;
+        let v2 = (vcore / m.nominal_v).powi(2);
         if self.hashing() {
             self.chips
                 .iter()
-                .map(|c| HASHING_W * v2 * c.frequency_mhz() / NOMINAL_MHZ)
+                .map(|c| m.hashing_w * v2 * c.frequency_mhz() / m.nominal_mhz)
                 .sum()
         } else {
-            self.chips.len() as f64 * IDLE_W * v2
+            self.chips.len() as f64 * m.idle_w * v2
         }
     }
 
@@ -367,6 +429,8 @@ impl Chain {
         let mask = self.version_mask();
         let rolled = mask.map_or(1, |m| (1u32 << m.count_ones().min(31)).min(MAX_ROLLED));
         let shift = if mask.is_some() { 17 } else { 14 };
+        let swapped = self.model.swapped_nonce;
+        let small_core_bits = self.model.small_core_bits;
         let easy = self.easy_bits;
         let per_chip = (self.hash_budget / self.chips.len() as u64).max(1);
         let addrs: Vec<u8> = self.chips.iter().map(|c| c.addr).collect();
@@ -381,9 +445,14 @@ impl Chain {
                 job.next[c] += 1;
                 let roll = (k % u64::from(rolled)) as u32;
                 let n = k / u64::from(rolled);
-                let low = (1u64 << shift) - 1;
-                let nonce =
-                    ((n & low) | u64::from(addr) << shift | (n >> shift) << (shift + 8)) as u32;
+                let nonce = if swapped {
+                    // the core above the address, a 17-bit count below it
+                    let word = (n & 0x1_ffff) | u64::from(addr) << 17 | (n >> 17) << 25;
+                    (word as u32).swap_bytes()
+                } else {
+                    let low = (1u64 << shift) - 1;
+                    ((n & low) | u64::from(addr) << shift | (n >> shift) << (shift + 8)) as u32
+                };
                 let bits = mask.map_or(0, |m| deposit(roll, m));
                 let mut h = job.header;
                 h[0..4].copy_from_slice(&((base & !mask.unwrap_or(0)) | bits).to_le_bytes());
@@ -402,7 +471,7 @@ impl Chain {
                     }
                 };
                 if hit {
-                    found.push((nonce, bits, (k % 8) as u8));
+                    found.push((nonce, bits, (k % (1 << small_core_bits)) as u8));
                 }
             }
         }
@@ -415,7 +484,7 @@ impl Chain {
             };
             r[2..6].copy_from_slice(&nonce.to_le_bytes());
             // the job ID above the small core ID
-            r[7] = (id << SMALL_CORE_BITS) | small_core;
+            r[7] = (id << small_core_bits) | small_core;
             if mask.is_some() {
                 r[8..10].copy_from_slice(&((bits >> 13) as u16).to_be_bytes());
             }
@@ -450,7 +519,7 @@ mod tests {
 
     #[test]
     fn addresses_every_chip_of_a_chain() {
-        let mut chain = Chain::new(12);
+        let mut chain = Chain::new(Model::BM1362, 12);
         chain.set_reset(false);
         chain.receive(&command(0x52, 0, CHIP_ID, None));
         assert_eq!(chain.tx.len(), 12 * 9);
@@ -474,7 +543,7 @@ mod tests {
 
     #[test]
     fn found_nonces_carry_the_chip_and_the_rolled_version() {
-        let mut chain = Chain::new(12);
+        let mut chain = Chain::new(Model::BM1362, 12);
         chain.set_reset(false);
         chain.receive(&command(0x53, 0, 0, None));
         for i in 0..12u8 {
@@ -512,5 +581,54 @@ mod tests {
             let hash = Sha256::digest(Sha256::digest(h));
             assert!(hash[31] >> 4 == 0, "at least 4 leading zero bits");
         }
+    }
+
+    #[test]
+    fn bm1370_nonces_carry_the_chip_in_the_swapped_word() {
+        let mut chain = Chain::new(Model::BM1370, 4);
+        chain.set_reset(false);
+        chain.receive(&command(0x52, 0, CHIP_ID, None));
+        let r: Vec<u8> = chain.tx.drain(..).collect();
+        assert_eq!(r.len(), 4 * 9);
+        assert_eq!(r[2..4], [0x13, 0x70]);
+        chain.receive(&command(0x53, 0, 0, None));
+        for i in 0..4u8 {
+            chain.receive(&command(0x40, i * 64, 0, None));
+        }
+        chain.receive(&command(
+            0x51,
+            0,
+            MIDSTATE_CALC,
+            Some(0x9000_0000 | 0x1fffe000 >> 13),
+        ));
+        // job id 5, below 16
+        let mut f = vec![0x55, 0xaa, CMD_JOB, 0x56, 5 << 3, 0x01, 0, 0, 0, 0];
+        f.resize(82, 0x22);
+        f.extend(0x2000_0000u32.to_le_bytes());
+        let crc = crc16(&f[2..]);
+        f.extend(crc.to_be_bytes());
+        chain.receive(&f);
+        chain.easy_bits = Some(4);
+        chain.hash_budget = 4 * 256;
+        chain.update();
+        let r: Vec<u8> = chain.tx.drain(..).collect();
+        assert!(!r.is_empty());
+        let job = &chain.jobs[&5];
+        let mut chips = std::collections::BTreeSet::new();
+        for resp in r.chunks(11) {
+            assert_eq!(crc5(&resp[2..]), 0);
+            assert_eq!(resp[7] >> 4, 5, "job id");
+            let nonce = u32::from_le_bytes(resp[2..6].try_into().unwrap());
+            let addr = (nonce.swap_bytes() >> 17) & 0xff;
+            assert_eq!(addr % 64, 0, "a chip's address");
+            chips.insert(addr);
+            let bits = u32::from(u16::from_be_bytes([resp[8], resp[9]])) << 13;
+            let mut h = job.header;
+            h[0..4].copy_from_slice(&(0x2000_0000 | bits).to_le_bytes());
+            h[76..80].copy_from_slice(&nonce.to_le_bytes());
+            let hash = Sha256::digest(Sha256::digest(h));
+            assert!(hash[31] >> 4 == 0, "at least 4 leading zero bits");
+        }
+        assert_eq!(chips.len(), 4, "every chip finds nonces");
     }
 }
