@@ -15,8 +15,9 @@ use crate::link::{self, Incoming};
 
 /// How long a request waits for its answer, ms.
 const TIMEOUT_MS: u64 = 3_000;
-/// The chain start: power, enumeration, frequency ramp.
-const START_TIMEOUT_MS: u64 = 60_000;
+/// The chain start: power, enumeration, frequency ramp (about a minute on
+/// a chain of BM1370).
+const START_TIMEOUT_MS: u64 = 300_000;
 /// Between two status requests, ms.
 pub const STATUS_PERIOD_MS: u64 = 5_000;
 /// Before starting again a chain that failed, ms.
