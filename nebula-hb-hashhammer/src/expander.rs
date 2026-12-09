@@ -1,65 +1,82 @@
-//! The I/O expander (TCA9535): its outputs, of which the chain and cooling
-//! tasks each change a part, and its inputs.
+//! The I/O expander, a TCA9535 (the TCA9555's registers, without pull-ups),
+//! through `pca9555`: its pins, split between the tasks that drive them.
+//! It forgets its configuration with the board's supply, so each output is
+//! configured again at each connection to the board; its inputs are inputs
+//! from reset on.
 
-use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
-use embedded_hal_async::i2c::I2c;
+use pca9555::{Pca9555, Pin, mode};
 
-use crate::{
-    board::{
-        TCA9535,
-        expander::{OUTPUTS, SAFE},
-    },
-    bus::BoardI2c,
-};
+use crate::bus::BoardI2c;
 
-/// Its registers, each a pair: port 0, then port 1.
-const INPUT: u8 = 0x00;
-const OUTPUT: u8 = 0x02;
-const CONFIG: u8 = 0x06;
+pub type Expander = Pca9555<BoardI2c>;
+pub type Input = Pin<'static, mode::Input, BoardI2c>;
+type Driven = Pin<'static, mode::Output, BoardI2c>;
+type BusError = <BoardI2c as embedded_hal_async::i2c::ErrorType>::Error;
 
-pub type Error = <BoardI2c as embedded_hal_async::i2c::ErrorType>::Error;
-
-/// The outputs' levels as last written.
-static LATCH: Mutex<CriticalSectionRawMutex, u16> = Mutex::new(SAFE);
-
-async fn write(i2c: &mut BoardI2c, reg: u8, value: u16) -> Result<(), Error> {
-    let [port0, port1] = value.to_le_bytes();
-    i2c.write(TCA9535, &[reg, port0, port1]).await
+// the fields are read through Debug, in the logs
+#[allow(dead_code)]
+#[derive(Debug)]
+pub enum Error {
+    Bus(pca9555::Error<BusError>),
+    /// Not configured since the board's connection.
+    Unset,
+    /// A configuration failed, and the driver kept the pin.
+    Lost,
 }
 
-async fn read(i2c: &mut BoardI2c, reg: u8) -> Result<u16, Error> {
-    let mut v = [0u8; 2];
-    i2c.write_read(TCA9535, &[reg], &mut v).await?;
-    Ok(u16::from_le_bytes(v))
+enum State {
+    Fresh(Input),
+    Driven(Driven),
+    Lost,
 }
 
-/// Sets every output to its safe level, then makes them outputs: the latch
-/// first, so that no pin goes through another level.
-pub async fn init(i2c: &mut BoardI2c) -> Result<(), Error> {
-    let mut latch = LATCH.lock().await;
-    *latch = SAFE;
-    write(i2c, OUTPUT, SAFE).await?;
-    // a set bit is an input
-    write(i2c, CONFIG, !OUTPUTS).await
+/// An output of the expander, and the level it rests at.
+pub struct Output {
+    state: State,
+    rest_high: bool,
 }
 
-/// Sets the outputs of `mask` to `levels`.
-pub async fn set(i2c: &mut BoardI2c, mask: u16, levels: u16) -> Result<(), Error> {
-    let mut latch = LATCH.lock().await;
-    let next = (*latch & !mask) | (levels & mask);
-    write(i2c, OUTPUT, next).await?;
-    *latch = next;
-    Ok(())
+impl Output {
+    pub fn new(pin: Input, rest_high: bool) -> Self {
+        Self {
+            state: State::Fresh(pin),
+            rest_high,
+        }
+    }
+
+    /// Drives it at its resting level, the level written before the
+    /// direction.
+    pub async fn configure(&mut self) -> Result<(), Error> {
+        let driven = match core::mem::replace(&mut self.state, State::Lost) {
+            State::Fresh(pin) if self.rest_high => pin.into_output_high().await,
+            State::Fresh(pin) => pin.into_output().await,
+            State::Driven(pin) if self.rest_high => pin.into_output_high().await,
+            State::Driven(pin) => pin.into_output().await,
+            State::Lost => return Err(Error::Lost),
+        };
+        self.state = State::Driven(driven.map_err(Error::Bus)?);
+        Ok(())
+    }
+
+    pub async fn set(&mut self, high: bool) -> Result<(), Error> {
+        let State::Driven(pin) = &mut self.state else {
+            return Err(Error::Unset);
+        };
+        if high {
+            pin.set_high().await
+        } else {
+            pin.set_low().await
+        }
+        .map_err(Error::Bus)
+    }
 }
 
-/// The outputs of `mask` are low and driven, as read back.
-pub async fn confirm_low(i2c: &mut BoardI2c, mask: u16) -> Result<bool, Error> {
-    let levels = read(i2c, OUTPUT).await?;
-    let inputs = read(i2c, CONFIG).await?;
-    Ok(levels & mask == 0 && inputs & mask == 0)
-}
-
-/// The levels on every pin.
-pub async fn inputs(i2c: &mut BoardI2c) -> Result<u16, Error> {
-    read(i2c, INPUT).await
+/// A configuration failed: the driver kept the pin, which only a restart
+/// gives back.
+pub fn restart(e: Error) -> ! {
+    defmt::error!(
+        "expander pin lost ({}): restarting",
+        defmt::Debug2Format(&e)
+    );
+    cortex_m::peripheral::SCB::sys_reset()
 }

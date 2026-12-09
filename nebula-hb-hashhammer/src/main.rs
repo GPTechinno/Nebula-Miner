@@ -30,6 +30,7 @@ use embassy_rp::{
     usb,
 };
 use embassy_usb::UsbDevice;
+use pca9555::Pca9555;
 use postcard_rpc::server::{Dispatch, Server, impls::embassy_usb_v0_6::USB_FS_MAX_PACKET_SIZE};
 use static_cell::StaticCell;
 use {defmt_rtt as _, panic_probe as _};
@@ -37,6 +38,8 @@ use {defmt_rtt as _, panic_probe as _};
 use crate::{
     app::{AppDriver, AppServer, Context, Hashboard, PBUFS, STORAGE},
     chain::Hw,
+    diodes::Diodes,
+    expander::Expander,
     link::Link,
     power::Psu,
     uart::AsicUart,
@@ -130,13 +133,28 @@ async fn main(spawner: Spawner) {
         uart_config,
     );
 
+    // the I/O expander's pins, each driven by one task
+    static EXPANDER: StaticCell<Expander> = StaticCell::new();
+    let pins = EXPANDER
+        .init(Pca9555::new(bus::device(bus), board::TCA9535))
+        .split();
+    let psu = Psu::new(
+        bus,
+        expander::Output::new(pins.pin13, false),
+        expander::Output::new(pins.pin14, false),
+        pins.pin15,
+    );
+    let leds = [pins.pin3, pins.pin4, pins.pin5, pins.pin6].map(|p| expander::Output::new(p, true));
+    let selects =
+        [pins.pin8, pins.pin9, pins.pin10, pins.pin11].map(|p| expander::Output::new(p, false));
+    let diodes = Diodes::new(bus, selects);
+
     let hw = Hw {
         bus,
-        i2c: bus::device(bus),
         link,
         uart: AsicUart(uart),
         resetn,
-        psu: Psu::new(bus),
+        psu,
     };
 
     // USB and postcard-rpc
@@ -158,7 +176,7 @@ async fn main(spawner: Spawner) {
         vkk,
     );
     spawner.spawn(usb_task(device).unwrap());
-    spawner.spawn(cooling::cooling_task(bus, led).unwrap());
+    spawner.spawn(cooling::cooling_task(bus, led, leds, pins.pin7, pins.pin12, diodes).unwrap());
     spawner.spawn(chain::chain_task(hw, server.sender()).unwrap());
 
     loop {

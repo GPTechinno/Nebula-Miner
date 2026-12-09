@@ -7,7 +7,7 @@
 //! chain asks.
 
 use embassy_futures::select::{Either, select};
-use embassy_rp::gpio::Output;
+use embassy_rp::gpio::Output as Gpio;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 use embassy_time::Ticker;
 use emc230x::{Emc230x, FanSelect};
@@ -17,10 +17,11 @@ use crate::{
     board::{
         COOLING_PERIOD, EMC2301, FAN_FULL_BOARD, FAN_FULL_DIE, FAN_FULL_VRM, FAN_MIN_PCT,
         FAN_TARGET_BOARD, FAN_TARGET_DIE, MAX_BOARD_TEMP, MAX_DIE_TEMP, TMP1075,
-        expander::{FAN_ALERT, LED1, LED2, LED3, LED4, LEDS, TEMP_ALERT},
     },
     bus::{self, BoardI2c, BusMutex},
-    diodes, expander, status,
+    diodes::{self, Diodes},
+    expander::{self, Input, Output},
+    status,
 };
 
 /// The board's only fan.
@@ -82,9 +83,17 @@ impl Regulator {
     }
 }
 
+/// `leds` are the board's four, lit low: alive, hashing, overheat, chips
+/// powered; the alerts are active low.
 #[embassy_executor::task]
-pub async fn cooling_task(bus: &'static BusMutex, mut led: Output<'static>) {
-    let mut i2c = bus::device(bus);
+pub async fn cooling_task(
+    bus: &'static BusMutex,
+    mut led: Gpio<'static>,
+    mut leds: [Output; 4],
+    mut fan_alert: Input,
+    mut temp_alert: Input,
+    mut diodes: Diodes,
+) {
     let mut tmp1075 = Tmp1075::with_address(TMP1075, bus::device(bus));
     let mut fan = Regulator {
         duty: 100,
@@ -94,11 +103,11 @@ pub async fn cooling_task(bus: &'static BusMutex, mut led: Output<'static>) {
     let mut ticker = Ticker::every(COOLING_PERIOD);
     let mut tick = 0u32;
     let mut alive = false;
-    let mut last_alerts = 0;
+    let mut last_alerts = (false, false);
     loop {
         if let Either::Second(()) = select(ticker.next(), diodes::CALIBRATE.wait()).await {
             let ok = match board_temp(&mut tmp1075).await {
-                Some(t) => diodes::calibrate(&mut i2c, f32::from(t) / 100.0).await,
+                Some(t) => diodes.calibrate(f32::from(t) / 100.0).await,
                 None => {
                     defmt::warn!("no board temperature to take the diodes against");
                     false
@@ -122,11 +131,19 @@ pub async fn cooling_task(bus: &'static BusMutex, mut led: Output<'static>) {
         if seen != Some(link) {
             seen = Some(link);
             find_controller(bus).await;
+            for led in &mut leds {
+                if let Err(e) = led.configure().await {
+                    expander::restart(e);
+                }
+            }
+            if let Err(e) = diodes.connect().await {
+                expander::restart(e);
+            }
         }
 
         let board = board_temp(&mut tmp1075).await;
         let dies = if status::powered() {
-            diodes::read(&mut i2c).await
+            diodes.read().await
         } else {
             Default::default()
         };
@@ -144,17 +161,16 @@ pub async fn cooling_task(bus: &'static BusMutex, mut led: Output<'static>) {
         }
         let cool = hottest_die.is_none_or(|t| t < MAX_DIE_TEMP - COOL_MARGIN)
             && board.is_none_or(|t| t < MAX_BOARD_TEMP - COOL_MARGIN);
-        if let Ok(levels) = expander::inputs(&mut i2c).await {
-            let alerts = !levels & (FAN_ALERT | TEMP_ALERT);
-            if alerts != last_alerts {
-                if alerts & FAN_ALERT != 0 {
-                    defmt::warn!("fan controller alert");
-                }
-                if alerts & TEMP_ALERT != 0 {
-                    defmt::warn!("TMP1075 alert");
-                }
-                last_alerts = alerts;
+        if let (Ok(fan), Ok(temp)) = (fan_alert.is_low().await, temp_alert.is_low().await)
+            && (fan, temp) != last_alerts
+        {
+            if fan {
+                defmt::warn!("fan controller alert");
             }
+            if temp {
+                defmt::warn!("TMP1075 alert");
+            }
+            last_alerts = (fan, temp);
         }
         if hot {
             status::set_overheat(true);
@@ -195,18 +211,15 @@ pub async fn cooling_task(bus: &'static BusMutex, mut led: Output<'static>) {
             }
         }
 
-        // LEDs lit low: 1 alive, 2 hashing, 3 overheat, 4 chips powered
         alive = !alive;
-        let s = status::get();
         let lit = [
-            (LED1, alive),
-            (LED2, s.hashing),
-            (LED3, status::overheat()),
-            (LED4, status::powered()),
-        ]
-        .into_iter()
-        .filter(|(_, on)| *on)
-        .fold(0, |acc, (led, _)| acc | led);
-        let _ = expander::set(&mut i2c, LEDS, LEDS & !lit).await;
+            alive,
+            status::get().hashing,
+            status::overheat(),
+            status::powered(),
+        ];
+        for (led, on) in leds.iter_mut().zip(lit) {
+            let _ = led.set(!on).await;
+        }
     }
 }

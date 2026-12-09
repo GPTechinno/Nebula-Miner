@@ -40,8 +40,7 @@ pub const EMC2301: u8 = 0x2F;
 pub const TMP468: u8 = 0x48;
 /// The board's temperature.
 pub const TMP1075: u8 = 0x4A;
-/// The dies' diode, through the expander's multiplexer.
-pub const ADS1115: u8 = 0x4B;
+// The ADS1115 reading the dies' diodes at 0x4B (its ADDR pin on SCL).
 /// The chips' supply.
 pub const TPS53647: u8 = 0x71;
 
@@ -52,34 +51,11 @@ pub const I2C_HZ: u32 = 50_000;
 pub const ASIC_BAUDRATE: u32 = 115_200;
 pub const ASIC_FAST_BAUDRATE: u32 = 520_833;
 
-/// The expander's pins, bit `8 × port + pin` of its 16-bit ports.
-pub mod expander {
-    /// Inputs (the button on pin 2 unused): the alerts, active low, and
-    /// the regulator's power good.
-    pub const FAN_ALERT: u16 = 1 << 7;
-    pub const TEMP_ALERT: u16 = 1 << 12;
-    pub const BUCK_VR_RDY: u16 = 1 << 15;
-    /// Outputs: the four LEDs, lit low.
-    pub const LED1: u16 = 1 << 3;
-    pub const LED2: u16 = 1 << 4;
-    pub const LED3: u16 = 1 << 5;
-    pub const LED4: u16 = 1 << 6;
-    pub const LEDS: u16 = LED1 | LED2 | LED3 | LED4;
-    /// Outputs: chip `i`'s diode on the ADS1115 (`TEMP_SENS_SEL_1` is chip 0).
-    pub const fn temp_sel(i: usize) -> u16 {
-        1 << (8 + i)
-    }
-    pub const TEMP_SELS: u16 = 0x0F00;
-    /// Outputs: the chips' I/O supplies, and the regulator's enable.
-    pub const IO_ENABLE: u16 = 1 << 13;
-    pub const BUCK_ENABLE: u16 = 1 << 14;
-    pub const POWER_ENABLE: u16 = IO_ENABLE | BUCK_ENABLE;
-    /// Every output, the others being inputs.
-    pub const OUTPUTS: u16 = LEDS | TEMP_SELS | POWER_ENABLE;
-    /// The level of each output until told otherwise: LEDs off, nothing
-    /// selected, everything off.
-    pub const SAFE: u16 = LEDS;
-}
+// The expander's pins (`pinN` of `pca9555`, N = 8 × port + pin): P02 the
+// button (unused), P03 to P06 the four LEDs (lit low), P07 the fan
+// controller's alert, P10 to P13 chip 0 to 3's diode on the ADS1115, P14 the
+// TMP1075's alert (the alerts active low), P15 the chips' I/O supplies'
+// enable, P16 the regulator's enable, P17 its VR_RDY.
 
 /// The regulator's phases: three power stages.
 pub const PHASES: tps53647::PhaseCount = tps53647::PhaseCount::Three;
@@ -104,15 +80,10 @@ pub const TOKEN_HALF_PERIOD: Duration = Duration::from_micros(50);
 /// Clock pulses that empty the boards' token ring.
 pub const TOKEN_RING_CLEAR: usize = 256;
 
-/// The ADS1115's single conversion of AIN0 − AIN1 at ±1.024 V, 128
-/// samples a second, the comparator off.
-pub const ADS1115_CONVERT: u16 = 0x8783;
-/// One conversion's time, with margin.
+/// One ADS1115 conversion's time at 128 samples a second, with margin.
 pub const ADS1115_CONVERSION: Duration = Duration::from_millis(10);
 /// The diode multiplexer's settling time.
 pub const DIODE_SETTLE: Duration = Duration::from_millis(5);
-/// The volts of one count at ±1.024 V.
-pub const ADS1115_VOLTS_PER_COUNT: f32 = 1.024 / 32768.0;
 /// A die diode at its constant current drops between these, V.
 pub const DIODE_MIN_V: f32 = 0.3;
 pub const DIODE_MAX_V: f32 = 0.9;

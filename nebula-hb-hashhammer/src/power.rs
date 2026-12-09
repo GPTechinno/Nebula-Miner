@@ -1,5 +1,6 @@
-//! The chips' supply: a TPS53647 on PMBus in VID mode, enabled with the
-//! chips' I/O supplies through the expander, which also reads its VR_RDY.
+//! The chips' supply: a TPS53647 on PMBus in VID mode (`tps53647`), enabled
+//! with the chips' I/O supplies through two of the expander's outputs; a
+//! third pin of the expander reads its VR_RDY.
 
 use embassy_time::{Duration, Instant, Timer};
 use pmbus_adapter::PmbusAdaptor;
@@ -10,10 +11,9 @@ use crate::{
     board::{
         OC_FAULT_OVER_IMAX, OC_WARN_OF_FAULT, OT_FAULT_C, OT_WARN_C, PHASES, TPS53647,
         VIN_OV_FAULT_V, VOUT_MAX_MV, VOUT_PARK_MV, VR_RDY_DELAY,
-        expander::{BUCK_VR_RDY, POWER_ENABLE},
     },
     bus::{self, BoardI2c, BusMutex},
-    expander,
+    expander::{self, Input, Output},
 };
 
 /// How long the output has to reach its voltage.
@@ -21,7 +21,31 @@ const VOUT_TIMEOUT: Duration = Duration::from_secs(2);
 /// An IMAX below this is not the board's: the limits are left alone.
 const IMAX_MIN_A: u8 = 40;
 
-pub type Error = tps53647::Error<<BoardI2c as embedded_hal_async::i2c::ErrorType>::Error>;
+type RegulatorError = tps53647::Error<<BoardI2c as embedded_hal_async::i2c::ErrorType>::Error>;
+
+// the fields are read through Debug, in the logs
+#[allow(dead_code)]
+#[derive(Debug)]
+pub enum Error {
+    Regulator(RegulatorError),
+    Expander(expander::Error),
+    /// No regulator answers.
+    Absent,
+    /// The output did not reach its voltage.
+    Vout,
+}
+
+impl From<RegulatorError> for Error {
+    fn from(e: RegulatorError) -> Self {
+        Self::Regulator(e)
+    }
+}
+
+impl From<expander::Error> for Error {
+    fn from(e: expander::Error) -> Self {
+        Self::Expander(e)
+    }
+}
 
 /// What the regulator measures.
 #[derive(Clone, Copy, Default)]
@@ -36,8 +60,10 @@ pub struct Reading {
 pub struct Psu {
     bus: &'static BusMutex,
     tps: Tps53647<BoardI2c>,
-    /// The expander.
-    io: BoardI2c,
+    /// The chips' I/O supplies' enable, and the regulator's.
+    io_enable: Output,
+    buck_enable: Output,
+    vr_rdy: Input,
     /// Set up: VID table checked, phases and limits written.
     ready: bool,
 }
@@ -60,13 +86,27 @@ fn regulator(bus: &'static BusMutex, addr: u8) -> Tps53647<BoardI2c> {
 }
 
 impl Psu {
-    pub fn new(bus: &'static BusMutex) -> Self {
+    /// `io_enable` and `buck_enable` rest low.
+    pub fn new(
+        bus: &'static BusMutex,
+        io_enable: Output,
+        buck_enable: Output,
+        vr_rdy: Input,
+    ) -> Self {
         Self {
             bus,
             tps: regulator(bus, TPS53647),
-            io: bus::device(bus),
+            io_enable,
+            buck_enable,
+            vr_rdy,
             ready: false,
         }
+    }
+
+    /// The board connected: its enables driven low.
+    pub async fn connect(&mut self) -> Result<(), expander::Error> {
+        self.buck_enable.configure().await?;
+        self.io_enable.configure().await
     }
 
     pub fn ready(&self) -> bool {
@@ -81,21 +121,17 @@ impl Psu {
     /// Finds and checks the regulator and writes its phases and limits, its
     /// output parked at the table's floor.
     pub async fn init(&mut self) -> Result<(), Error> {
-        let addr = match find(self.bus).await {
-            Some(addr) => addr,
-            None => {
-                defmt::warn!("no TPS53647");
-                return Err(tps53647::Error::InvalidData);
-            }
+        let Some(addr) = find(self.bus).await else {
+            defmt::warn!("no TPS53647");
+            return Err(Error::Absent);
         };
         if addr != TPS53647 {
             defmt::warn!("TPS53647 at {=u8:#04x}, not {=u8:#04x}", addr, TPS53647);
         }
         self.tps = regulator(self.bus, addr);
-        match self.tps.get_device_code().await {
-            Ok(DEVICE_CODE) => {}
-            Ok(code) => defmt::warn!("TPS53647: device code {=u16:#06x}", code),
-            Err(e) => return Err(e),
+        match self.tps.get_device_code().await? {
+            DEVICE_CODE => {}
+            code => defmt::warn!("TPS53647: device code {=u16:#06x}", code),
         }
         let table = self.tps.init().await?;
         self.tps.set_phase_count(PHASES).await?;
@@ -131,18 +167,17 @@ impl Psu {
         let set = self.tps.set_vout(mv.min(VOUT_MAX_MV)).await?;
         // the voltage it starts at, as the one it goes to
         self.tps.set_vboot(set).await?;
-        expander::set(&mut self.io, POWER_ENABLE, POWER_ENABLE)
-            .await
-            .map_err(tps53647::Error::Bus)?;
+        self.io_enable.set(true).await?;
+        self.buck_enable.set(true).await?;
         self.tps.turn_on().await?;
         Timer::after(VR_RDY_DELAY).await;
-        match expander::inputs(&mut self.io).await {
-            Ok(levels) if levels & BUCK_VR_RDY == 0 => defmt::warn!(
+        match self.vr_rdy.is_high().await {
+            Ok(true) => {}
+            Ok(false) => defmt::warn!(
                 "VR_RDY low {=u64} ms after the enable",
                 VR_RDY_DELAY.as_millis()
             ),
-            Ok(_) => {}
-            Err(_) => defmt::warn!("expander unread"),
+            Err(_) => defmt::warn!("VR_RDY unread"),
         }
         let deadline = Instant::now() + VOUT_TIMEOUT;
         loop {
@@ -155,33 +190,28 @@ impl Psu {
             }
             if Instant::now() >= deadline {
                 defmt::error!("VDD {=u16} mV, {=u16} mV asked", vout, set);
-                return Err(tps53647::Error::InvalidData);
+                return Err(Error::Vout);
             }
         }
     }
 
-    /// Turns the output and the chips' I/O supplies off, checks the
-    /// expander dropped them, and parks the output.
-    pub async fn off(&mut self) {
+    /// Turns the output and the chips' I/O supplies off, their enables then
+    /// driven low again (level and direction, in case the expander lost
+    /// them), and parks the output.
+    pub async fn off(&mut self) -> Result<(), expander::Error> {
         if self.ready
             && let Err(e) = self.tps.turn_off().await
         {
             defmt::warn!("TPS53647 off: {}", defmt::Debug2Format(&e));
         }
-        for _ in 0..3 {
-            let cut = expander::set(&mut self.io, POWER_ENABLE, 0).await.is_ok()
-                && expander::confirm_low(&mut self.io, POWER_ENABLE)
-                    .await
-                    .unwrap_or(false);
-            if cut {
-                break;
-            }
-            defmt::error!("supply enables not confirmed low");
-            Timer::after_millis(10).await;
+        if self.buck_enable.set(false).await.is_err() || self.io_enable.set(false).await.is_err() {
+            defmt::error!("supply enables not driven low");
         }
+        self.connect().await?;
         if self.ready {
             let _ = self.tps.set_vout(VOUT_PARK_MV).await;
         }
+        Ok(())
     }
 
     pub async fn read(&mut self) -> Result<Reading, Error> {

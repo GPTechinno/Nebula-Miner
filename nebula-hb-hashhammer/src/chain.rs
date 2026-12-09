@@ -24,7 +24,7 @@ use tmp464::AsyncTMP464;
 use crate::{
     app::AppTx,
     board::{ASIC_BAUDRATE, ASIC_CNT, ASIC_FAST_BAUDRATE, FREQ_MHZ, TMP468, VDD_MV},
-    bus::{self, BoardI2c, BusMutex},
+    bus::{self, BusMutex},
     cooling, diodes, expander,
     link::Link,
     power::Psu,
@@ -52,8 +52,6 @@ const CALIBRATION_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub struct Hw {
     pub bus: &'static BusMutex,
-    /// The expander and the revision's parts.
-    pub i2c: BoardI2c,
     pub link: Link,
     pub uart: AsicUart,
     /// The chips' reset, active low.
@@ -107,7 +105,7 @@ async fn supervise(hw: &mut Hw, board: &mut Board) {
             let tmp468 = AsyncTMP464::with_address(bus::device(hw.bus), TMP468)
                 .await
                 .is_ok();
-            let ads1115 = diodes::present(&mut hw.i2c).await;
+            let ads1115 = diodes::present(hw.bus).await;
             if tmp468 || !ads1115 {
                 defmt::error!(
                     "not a HashHammer 4x70 v2 (TMP468 {=bool}, ADS1115 {=bool}): left alone",
@@ -118,10 +116,9 @@ async fn supervise(hw: &mut Hw, board: &mut Board) {
                 *board = Board::Refused;
                 return;
             }
-            if let Err(e) = expander::init(&mut hw.i2c).await {
-                defmt::error!("expander: {}", defmt::Debug2Format(&e));
-                hw.link.release();
-                return;
+            // the supplies' enables driven low before anything else
+            if let Err(e) = hw.psu.connect().await {
+                expander::restart(e);
             }
             defmt::info!("board connected");
             *board = Board::Linked;
@@ -226,8 +223,10 @@ async fn power_off(hw: &mut Hw) {
     hw.link.serial(false);
     hw.resetn.set_low();
     status::set_powered(false);
-    if bus::board_powered(hw.bus).await {
-        hw.psu.off().await;
+    if bus::board_powered(hw.bus).await
+        && let Err(e) = hw.psu.off().await
+    {
+        expander::restart(e);
     }
 }
 
