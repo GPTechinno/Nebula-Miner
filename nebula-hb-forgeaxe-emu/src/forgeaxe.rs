@@ -40,7 +40,7 @@ const HEARTBEAT_TIMEOUT: u64 = 10 * PS_PER_S as u64;
 /// Without a write from the host this long after power-up, the fan
 /// controller drives the fans at full speed, ps.
 const FAN_WATCHDOG: u64 = 4 * PS_PER_S as u64;
-const FAN_MAX_RPM: f64 = 6000.0;
+pub const FAN_MAX_RPM: f64 = 6000.0;
 /// Below this drive the fans stall.
 const FAN_MIN_DRIVE: f64 = 0.1;
 

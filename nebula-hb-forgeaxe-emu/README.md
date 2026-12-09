@@ -1,0 +1,75 @@
+# nebula-hb-forgeaxe-emu
+
+The Braiins Forge Axe emulated as a Nebula hashboard: its RP2350B on
+[rp2350-rax](https://github.com/GPTechinno/rp2350-rax) running the hashboard firmware
+(`nebula-hb-forgeaxe`) unmodified, its four BM1370 in parallel, its TPS53647 regulator, the SLG46826
+supervisor, its TMP102s and TMP464, its EMC2302 and two fans, its boards' EEPROMs, its status LEDs
+and LED ring; each board driven as the control board drives it, a `nebula-host` session over the
+board's USB: its chain started, jobs sent, every share it finds checked.
+
+![An emulated Forge Axe hashing](docs/window.png)
+
+A board hashing: drawn (there is no KiCad project of it), its four chips coloured by their dies'
+temperature, its ring lit as the firmware lights it, its fans' speed, its status LEDs; what it
+measures and does, what the control board's side of it saw; the emulation's pace, its buttons, the
+logs.
+
+## Running
+
+In the flake's shell of the repository's root (`nix develop`, or direnv):
+
+```sh
+just emu forgeaxe --fast --easy-bits 14
+```
+
+which builds the hashboard firmware, then runs
+
+```sh
+cargo run --release -- --fast --easy-bits 14 \
+    ../nebula-hb-forgeaxe/target/thumbv8m.main-none-eabihf/release/nebula-hb-forgeaxe
+```
+
+PAUSE, REAL TIME (off by default: the boards run as fast as they can) and RESTART are in the
+window; `--boards N` runs several; `--headless` prints the logs and a summary instead, for `--ms` of
+virtual time.
+
+## What it does
+
+The RP2350B boots its flash image as the boot ROM would. The firmware reads the boards' EEPROMs
+(Braiins' records, `HB FAHB0001`, `PSU FAPS0001`, `CB FACB0001`, `FP FAFP0001`), sets the
+TPS53647 up and starts the supervisor's heartbeat. The control board's side starts the chain
+without a supply or a frequency, so the board uses its own (1.15 V, 600 MHz; `--vdd`, `--freq`),
+with a ticket of 256 and BIP 320's version mask (`--ticket`), sends it a job every 5 s (`--job-ms`)
+and checks the header of each share it sends back.
+
+- **Chain**: four BM1370, the emberOne emulator's chain model, at 115 200 baud, then 520 833 after
+  the firmware's `change_baudrate` (with the domain's relays and its last chip's clock output);
+  each chip's address in its nonces' byte-swapped word. The frequency ramp to 600 MHz takes about
+  55 s of virtual time.
+- **Supply**: the TPS53647 in VR12.0 VID mode at 0x71; its output on with `PWR_EN` (GPIO33) and
+  `OPERATION`, `VR_RDY` (GPIO30) high while it is; capped at `VOUT_MAX`; its input, current,
+  power and temperature from the board.
+- **Supervisor**: the SLG46826 at 0x08 lets the regulator on while the firmware's heartbeat (a
+  rising edge on register 0x7A) came in the last 10 s, an assumed timeout.
+- **Temperatures**: the TMP102s at 0x48 (hashboard) and 0x49 (PSU); the TMP464 at 0x4A, its local
+  channel and each die once the chip's register 0x54 routes its diode out (value 2).
+- **Fans**: the EMC2302 at 0x2E in direct setting mode, each fan at its drive (6000 RPM at full,
+  stalled below 10 %), full speed 4 s after power-up without a write from the host; their tach
+  counts.
+- **Heat**: the chips' power (18.4 W each at 600 MHz and 1.15 V) heats the board and the dies
+  toward a steady temperature that the fans' airflow lowers; the firmware's fan loop holds the
+  board near its 47 °C target.
+- **Lights**: the four status LEDs (GPIO6 to 9, lit low) and the ring of 16 WS2812 on GPIO45,
+  decoded from the PIO's pulses.
+
+The emulated chips hash on the host, a few thousand hashes per millisecond of virtual time
+(`--budget`): at a ticket of 256 a nonce takes hours, so `--easy-bits N` has them report the hashes
+with N leading zero bits instead, which real chips would not. `--trace-uart` logs the chain's
+serial line, `--fast` runs rax's fast loop (the same run, faster).
+
+One board, headless, `--fast`: 70 s of virtual time in 4 to 5 s with `--easy-bits` 12 to 15, every
+share valid, spread over the four chips.
+
+## License
+
+GPL-3.0-or-later, as the repository.

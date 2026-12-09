@@ -2,9 +2,12 @@
 //! control board drives it (a `nebula_host::session::Session` over the
 //! board's USB): its chain started, jobs sent, the shares it finds checked.
 //!
-//! `--headless` prints the logs and a summary.
+//! In a window by default: each board drawn with its ring and LEDs lit, what
+//! it measures and does, and the logs; `--headless` prints the logs and a
+//! summary instead.
 
 mod rig;
+mod window;
 
 use std::time::Instant;
 
@@ -23,11 +26,12 @@ pub struct Options {
     job_ms: u64,
     config: ChainConfig,
     headless: bool,
+    realtime: bool,
 }
 
 fn usage() -> String {
     "usage: nebula-hb-forgeaxe-emu [--boards N] [--ms N] [--fast] [--trace-uart] [--easy-bits N] \
-     [--budget N] [--job-ms N] [--vdd MV] [--freq MHZ] [--ticket N] [--headless] ELF"
+     [--budget N] [--job-ms N] [--vdd MV] [--freq MHZ] [--ticket N] [--headless] [--realtime] ELF"
         .into()
 }
 
@@ -48,6 +52,7 @@ fn options() -> Result<Options, String> {
             version_mask: 0x1fff_e000,
         },
         headless: false,
+        realtime: false,
     };
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -68,6 +73,7 @@ fn options() -> Result<Options, String> {
             "--freq" => o.config.freq_mhz = Some(value("--freq")? as u16),
             "--ticket" => o.config.ticket_difficulty = value("--ticket")? as u32,
             "--headless" => o.headless = true,
+            "--realtime" => o.realtime = true,
             "-h" | "--help" => return Err(usage()),
             path => o.elf = path.into(),
         }
@@ -80,6 +86,10 @@ fn options() -> Result<Options, String> {
 
 fn main() -> Result<(), String> {
     let o = options()?;
+    if !o.headless {
+        window::run(o);
+        return Ok(());
+    }
     let mut rig = Rig::new(&o)?;
     let started = Instant::now();
     let mut lines = Vec::new();

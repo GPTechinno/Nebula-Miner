@@ -1564,6 +1564,10 @@ dependencies = [
 name = "nebula-hb-forgeaxe-emu"
 version = "0.1.0"
 dependencies = [
+ "blit-desktop",
+ "blit-gui",
+ "blit-gui-widget",
+ "blit-ui",
  "nebula-hb-emberone-emu",
  "nebula-hicd",
  "nebula-host",

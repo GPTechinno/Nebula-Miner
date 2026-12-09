@@ -8,7 +8,10 @@
 use std::collections::{BTreeMap, HashMap};
 
 use nebula_hb_emberone_emu::{logs::Logs, view::LedState};
-use nebula_hb_forgeaxe_emu::forgeaxe::ForgeAxe;
+use nebula_hb_forgeaxe_emu::{
+    forgeaxe::ForgeAxe,
+    view::{BoardView, Viewer},
+};
 use nebula_hicd::Job;
 use nebula_host::{
     link::MAX_FRAME,
@@ -40,6 +43,7 @@ struct Slot {
     board: ForgeAxe,
     session: Session,
     logs: Logs,
+    viewer: Viewer,
     jobs: HashMap<u32, Job>,
     next_job_ms: Option<u64>,
     host: HostView,
@@ -88,6 +92,7 @@ impl Rig {
                 board,
                 session: Session::new(o.config),
                 logs: Logs::new(&elf)?,
+                viewer: Viewer::default(),
                 jobs: HashMap::new(),
                 next_job_ms: None,
                 host: HostView::default(),
@@ -96,12 +101,23 @@ impl Rig {
         Ok(Self {
             slots,
             threshold: match o.easy_bits {
-                Some(bits) => 2f64.powi(bits as i32 - 32),
+                // a hash with that many leading zero bits is below 2^(256 - bits),
+                // and difficulty 1 is the target 0xFFFF << 208
+                Some(bits) => 2f64.powi(bits as i32 - 32) * 65535.0 / 65536.0,
                 None => f64::from(o.config.ticket_difficulty),
             },
             job_ms: o.job_ms,
             ms: 0,
         })
+    }
+
+    /// Virtual time, ms.
+    pub fn ms(&self) -> u64 {
+        self.ms
+    }
+
+    pub fn instructions(&self) -> u64 {
+        self.slots.iter().map(|s| s.board.chip.instructions).sum()
     }
 
     /// Runs every board 1 ms; the lines they logged.
@@ -193,6 +209,14 @@ impl Rig {
         }
         self.ms += 1;
         Ok(())
+    }
+
+    /// What each board shows, and its control board's side.
+    pub fn views(&mut self) -> Vec<(BoardView, HostView)> {
+        self.slots
+            .iter_mut()
+            .map(|s| (s.viewer.view(&s.board), s.host.clone()))
+            .collect()
     }
 
     /// The summary of each board.
