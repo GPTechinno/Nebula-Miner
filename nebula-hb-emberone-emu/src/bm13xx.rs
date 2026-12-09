@@ -6,9 +6,9 @@
 //! register writes, and hash the jobs that carry a block header. Each chip
 //! searches its own part of the nonce space and, with version rolling on,
 //! rolls the version bits of the mask, as the controller reads them back from
-//! a nonce. A BM1362 puts its address in bits 17 to 24 of the nonce when it
-//! rolls versions, 14 to 21 otherwise; a BM1370 in bits 17 to 24 of the
-//! nonce's byte-swapped word, below the core that found it (bits 25 to 31). The hashing is done on the host, a few thousand hashes per
+//! a nonce. A chip puts its address in bits 17 to 24 of the nonce's
+//! byte-swapped word when it rolls versions (14 to 21 otherwise), below the
+//! core that found it. The hashing is done on the host, a few thousand hashes per
 //! [`Chain::update`]: far below what the chips hash, so a nonce at the usual
 //! ticket difficulties is rare; [`Chain::easy_bits`] reports the hashes with
 //! that many leading zero bits instead, which a real chip would not.
@@ -43,9 +43,6 @@ pub struct Model {
     pub small_cores: f64,
     /// Bits of the small core ID in a nonce response's job byte.
     pub small_core_bits: u32,
-    /// The chip's address sits in the nonce's byte-swapped word, below the
-    /// core that found it.
-    pub swapped_nonce: bool,
     /// What a chip draws while hashing at `nominal_mhz` and `nominal_v`,
     /// and powered without work, W.
     pub hashing_w: f64,
@@ -60,7 +57,6 @@ impl Model {
         ident_low: 0x0300,
         small_cores: 514.0,
         small_core_bits: 3,
-        swapped_nonce: false,
         hashing_w: 8.0,
         idle_w: 0.8,
         nominal_mhz: 525.0,
@@ -72,7 +68,6 @@ impl Model {
         ident_low: 0x0000,
         small_cores: 2040.0,
         small_core_bits: 4,
-        swapped_nonce: true,
         hashing_w: 18.4,
         idle_w: 2.0,
         nominal_mhz: 600.0,
@@ -429,7 +424,6 @@ impl Chain {
         let mask = self.version_mask();
         let rolled = mask.map_or(1, |m| (1u32 << m.count_ones().min(31)).min(MAX_ROLLED));
         let shift = if mask.is_some() { 17 } else { 14 };
-        let swapped = self.model.swapped_nonce;
         let small_core_bits = self.model.small_core_bits;
         let easy = self.easy_bits;
         let per_chip = (self.hash_budget / self.chips.len() as u64).max(1);
@@ -445,14 +439,10 @@ impl Chain {
                 job.next[c] += 1;
                 let roll = (k % u64::from(rolled)) as u32;
                 let n = k / u64::from(rolled);
-                let nonce = if swapped {
-                    // the core above the address, a 17-bit count below it
-                    let word = (n & 0x1_ffff) | u64::from(addr) << 17 | (n >> 17) << 25;
-                    (word as u32).swap_bytes()
-                } else {
-                    let low = (1u64 << shift) - 1;
-                    ((n & low) | u64::from(addr) << shift | (n >> shift) << (shift + 8)) as u32
-                };
+                // the core above the address, a count below it
+                let low = (1u64 << shift) - 1;
+                let word = (n & low) | u64::from(addr) << shift | (n >> shift) << (shift + 8);
+                let nonce = (word as u32).swap_bytes();
                 let bits = mask.map_or(0, |m| deposit(roll, m));
                 let mut h = job.header;
                 h[0..4].copy_from_slice(&((base & !mask.unwrap_or(0)) | bits).to_le_bytes());
@@ -572,7 +562,7 @@ mod tests {
             assert_eq!(crc5(&resp[2..]), 0);
             let nonce = u32::from_le_bytes(resp[2..6].try_into().unwrap());
             assert_eq!(resp[7] >> 3, 3, "job id");
-            let chip = (nonce >> 17) & 0xff;
+            let chip = (nonce.swap_bytes() >> 17) & 0xff;
             assert_eq!(chip % 16, 0, "a chip's address");
             let bits = u32::from(u16::from_be_bytes([resp[8], resp[9]])) << 13;
             let mut h = job.header;

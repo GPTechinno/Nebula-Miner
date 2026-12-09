@@ -34,6 +34,9 @@ pub struct HostView {
     pub valid: u64,
     pub invalid: u64,
     pub best: f64,
+    /// Valid shares by the chip that found them, from the first of the
+    /// chain (`None`: the board did not tell).
+    pub by_chip: std::collections::BTreeMap<Option<u8>, u64>,
 }
 
 /// A board and the control board's side of it.
@@ -172,6 +175,7 @@ impl Rig {
                         let d = share::share_difficulty(j, s.version, s.nonce);
                         if d >= self.threshold {
                             host.valid += 1;
+                            *host.by_chip.entry(s.chip).or_default() += 1;
                             host.best = host.best.max(d);
                         } else {
                             host.invalid += 1;
@@ -225,7 +229,7 @@ impl Rig {
                 let chain = &slot.board.chain;
                 let (board_t, chip_t) = slot.board.temperatures();
                 format!(
-                    "board {b}: {} jobs sent, {} taken by the chips, {} hashes, {} nonces found, {} valid share(s), {} invalid, best difficulty {:.3e}, {:.1} °C board {:.1} °C chips, LED {} {:?}, {:.1} MIPS",
+                    "board {b}: {} jobs sent, {} taken by the chips, {} hashes, {} nonces found, {} valid share(s), {} invalid, best difficulty {:.3e}, by chip {:?}, {:.1} °C board {:.1} °C chips, LED {} {:?}, {:.1} MIPS",
                     slot.host.jobs_sent,
                     chain.jobs_received,
                     chain.hashes,
@@ -233,6 +237,7 @@ impl Rig {
                     slot.host.valid,
                     slot.host.invalid,
                     slot.host.best,
+                    slot.host.by_chip,
                     board_t,
                     chip_t,
                     LedState::of(slot.board.led()).label(),

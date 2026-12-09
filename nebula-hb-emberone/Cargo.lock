@@ -120,9 +120,9 @@ dependencies = [
 
 [[package]]
 name = "bm1362"
-version = "0.4.0"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b0ad4cc0c89105273224cb4ba898a445cacbb935ccecada84512911e781dbf1d"
+checksum = "f44e86b54d96eba8abcec3ca6eb547540f4ca88691d4a3d52b4941e8f4ac940a"
 dependencies = [
  "bm13xx-asic",
  "bm13xx-protocol",
@@ -133,9 +133,9 @@ dependencies = [
 
 [[package]]
 name = "bm13xx-asic"
-version = "0.4.1"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7926391c4550062d157c1f0fb88f5e1c2aab6fd78dc33e72d33ef725cd596d0b"
+checksum = "81b607f9b8c0ad38b810884de844e601f93ae5684a94659acf7b657036098689"
 dependencies = [
  "bm13xx-protocol",
  "defmt 1.2.0",
@@ -145,9 +145,9 @@ dependencies = [
 
 [[package]]
 name = "bm13xx-chain"
-version = "0.4.3"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8ba2eb3ea0b0d79e86a497500708a27930655cde647c2d2aa3ef554d0f926d3e"
+checksum = "327ff3d0e687439513195b1365932bc6bd535c21eb201d67cfeedabd9f8a02c4"
 dependencies = [
  "bm13xx-asic",
  "bm13xx-protocol",
@@ -162,9 +162,9 @@ dependencies = [
 
 [[package]]
 name = "bm13xx-protocol"
-version = "0.4.0"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "31c7a311ba1fdb6b0725d8b60a8177e12ef39284e8506c8f565f52da79e8c8d3"
+checksum = "fd128b633a9cd59b1e7fb378a1f79cf31c6e979f4075fac34f9ecb34cad5625d"
 dependencies = [
  "crc",
  "defmt 1.2.0",

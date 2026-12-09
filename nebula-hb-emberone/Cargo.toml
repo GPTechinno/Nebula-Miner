@@ -5,10 +5,10 @@ edition = "2024"
 license = "GPL-3.0-or-later"
 
 [dependencies]
-bm1362 = { version = "0.4.0", features = ["defmt"] }
-bm13xx-asic = { version = "0.4.1", features = ["defmt"] }
-bm13xx-chain = { version = "0.4.3", features = ["defmt"] }
-bm13xx-protocol = { version = "0.4.0", features = ["defmt"] }
+bm1362 = { version = "0.5", features = ["defmt"] }
+bm13xx-asic = { version = "0.5", features = ["defmt"] }
+bm13xx-chain = { version = "0.5", features = ["defmt"] }
+bm13xx-protocol = { version = "0.5", features = ["defmt"] }
 cortex-m = { version = "0.7.7", features = ["inline-asm"] }
 cortex-m-rt = "0.7.7"
 defmt = "1.2"
