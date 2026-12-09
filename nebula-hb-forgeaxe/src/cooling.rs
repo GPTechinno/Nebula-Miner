@@ -1,51 +1,33 @@
 //! The cooling task: every second it reads the board's temperatures into
-//! the status, sets the two fans (an EMC2302 in direct setting mode) from
-//! the hottest board reading, and flags an overheat that stops the chain.
+//! the status, sets the two fans (an EMC2302, `emc230x`) from the hottest
+//! board reading, and flags an overheat that stops the chain.
 
 use embassy_rp::gpio::Output;
 use embassy_time::Ticker;
-use embedded_hal_async::i2c::I2c;
+use emc230x::{Emc230x, FanSelect};
+use tmp1x2::{SlaveAddr, Tmp1x2, marker::mode::Continuous};
 use tmp464::{AsyncTMP464, Channel, Temperature};
 
 use crate::{
     board::{
         ASIC_CNT, COOLING_PERIOD, EMC2302, FAN_FULL_BOARD, FAN_FULL_DIE, FAN_MIN_PCT, FAN_TARGET,
-        MAX_BOARD_TEMP, MAX_DIE_TEMP, TMP102_HB, TMP102_PSU, TMP464,
+        MAX_BOARD_TEMP, MAX_DIE_TEMP, TMP464,
     },
-    bus::BoardI2c,
+    bus::{self, BoardI2c, BusMutex},
     status,
 };
-
-/// EMC2302 registers.
-const FAN1_SETTING: u8 = 0x30;
-const FAN1_CONFIG1: u8 = 0x32;
-const FAN1_TACH: u8 = 0x3E;
-/// Fan 2's registers are fan 1's plus this.
-const FAN2_OFFSET: u8 = 0x10;
-const PRODUCT_ID: u8 = 0xFD;
-const MANUFACTURER_ID: u8 = 0xFE;
-const SMSC: u8 = 0x5D;
-/// Direct setting, a 500 RPM minimum (tach count multiplier 1), five edges
-/// a turn (two poles), the default update time.
-const CONFIG1: u8 = 0x0B;
-/// RPM = TACH_FACTOR × multiplier / count.
-const TACH_FACTOR: u32 = 3_932_160;
 
 /// Gains in percent of duty per °C and per °C·s, temperatures being in
 /// hundredths of °C.
 const KP: i32 = 5;
 const KI_PER_100: i32 = 15;
 
-/// A TMP102's temperature, in hundredths of °C: 12 bits left aligned,
-/// 1/16 °C.
-async fn tmp102(i2c: &mut BoardI2c, addr: u8) -> Option<i16> {
-    let mut t = [0u8; 2];
-    i2c.write_read(addr, &[0x00], &mut t).await.ok()?;
-    // an all-ones word is an undriven bus
-    if t == [0xFF, 0xFF] {
-        return None;
-    }
-    Some(((i32::from(i16::from_be_bytes(t) >> 4) * 100) / 16) as i16)
+type Tmp102 = Tmp1x2<BoardI2c, Continuous>;
+
+/// A TMP102's temperature, in hundredths of °C.
+async fn tmp102(sensor: &mut Tmp102) -> Option<i16> {
+    let t = sensor.read_temperature().await.ok()?;
+    Some((t * 100.0) as i16)
 }
 
 fn centi(t: Temperature) -> Option<i16> {
@@ -53,61 +35,41 @@ fn centi(t: Temperature) -> Option<i16> {
 }
 
 struct Fans {
-    found: bool,
+    dev: Option<Emc230x<BoardI2c>>,
     duty: u8,
     integral: i32,
 }
 
 impl Fans {
-    async fn probe(i2c: &mut BoardI2c) -> Self {
-        let mut id = [0u8; 2];
-        let found = i2c
-            .write_read(EMC2302, &[PRODUCT_ID], &mut id[..1])
-            .await
-            .is_ok()
-            && i2c
-                .write_read(EMC2302, &[MANUFACTURER_ID], &mut id[1..])
-                .await
-                .is_ok()
-            && id[1] == SMSC;
-        if found {
-            defmt::info!("EMC2302: product {=u8:#04x}", id[0]);
-            for offset in [0, FAN2_OFFSET] {
-                let _ = i2c.write(EMC2302, &[FAN1_CONFIG1 + offset, CONFIG1]).await;
+    async fn probe(bus: &'static BusMutex) -> Self {
+        let dev = match Emc230x::new(bus::device(bus), EMC2302).await {
+            Ok(dev) => {
+                defmt::info!("EMC230x: {=u16} fans", dev.count());
+                Some(dev)
             }
-        } else {
-            defmt::warn!("no EMC2302");
-        }
+            Err(e) => {
+                defmt::warn!("no EMC2302: {}", defmt::Debug2Format(&e));
+                None
+            }
+        };
         Self {
-            found,
+            dev,
             duty: 100,
             integral: 0,
         }
     }
 
-    async fn set(&mut self, i2c: &mut BoardI2c, pct: u8) {
+    async fn set(&mut self, pct: u8) {
         self.duty = pct.min(100);
-        let raw = (u16::from(self.duty) * 255 / 100) as u8;
-        for offset in [0, FAN2_OFFSET] {
-            let _ = i2c.write(EMC2302, &[FAN1_SETTING + offset, raw]).await;
+        if let Some(dev) = self.dev.as_mut() {
+            for fan in 1..=dev.count() {
+                let _ = dev.set_duty_cycle(FanSelect(fan), self.duty).await;
+            }
         }
     }
 
-    async fn rpm(i2c: &mut BoardI2c, offset: u8) -> Option<u32> {
-        let mut t = [0u8; 2];
-        i2c.write_read(EMC2302, &[FAN1_TACH + offset], &mut t[..1])
-            .await
-            .ok()?;
-        i2c.write_read(EMC2302, &[FAN1_TACH + 1 + offset], &mut t[1..])
-            .await
-            .ok()?;
-        let count = (u32::from(t[0]) << 5) | u32::from(t[1] >> 3);
-        // the counter saturates on a stopped fan
-        Some(if count == 0 || count >= 0x1FFF {
-            0
-        } else {
-            TACH_FACTOR / count
-        })
+    async fn rpm(&mut self, fan: u16) -> Option<u16> {
+        self.dev.as_mut()?.rpm(FanSelect(fan)).await.ok()
     }
 
     /// The duty for the hottest board reading, °C/100.
@@ -123,10 +85,12 @@ impl Fans {
 }
 
 #[embassy_executor::task]
-pub async fn cooling_task(mut i2c: BoardI2c, tmp464: BoardI2c, mut led_alive: Output<'static>) {
-    crate::eeprom::log_all(&mut i2c).await;
-    let mut fans = Fans::probe(&mut i2c).await;
-    let mut tmp464 = match AsyncTMP464::with_address(tmp464, TMP464).await {
+pub async fn cooling_task(bus: &'static BusMutex, mut led_alive: Output<'static>) {
+    crate::eeprom::log_all(&mut bus::device(bus)).await;
+    let mut fans = Fans::probe(bus).await;
+    let mut tmp_hb = Tmp1x2::new(bus::device(bus), SlaveAddr::Default);
+    let mut tmp_psu = Tmp1x2::new(bus::device(bus), SlaveAddr::Alternative(false, true));
+    let mut tmp464 = match AsyncTMP464::with_address(bus::device(bus), TMP464).await {
         Ok(t) => Some(t),
         Err(e) => {
             defmt::warn!("no TMP464: {}", defmt::Debug2Format(&e));
@@ -140,8 +104,8 @@ pub async fn cooling_task(mut i2c: BoardI2c, tmp464: BoardI2c, mut led_alive: Ou
         tick = tick.wrapping_add(1);
         led_alive.toggle();
 
-        let board = tmp102(&mut i2c, TMP102_HB).await;
-        let psu = tmp102(&mut i2c, TMP102_PSU).await;
+        let board = tmp102(&mut tmp_hb).await;
+        let psu = tmp102(&mut tmp_psu).await;
         let mut local = None;
         let mut dies = [None::<i16>; ASIC_CNT];
         if let Some(t) = tmp464.as_mut()
@@ -185,7 +149,7 @@ pub async fn cooling_task(mut i2c: BoardI2c, tmp464: BoardI2c, mut led_alive: Ou
             status::set_overheat(false);
         }
 
-        if fans.found {
+        if fans.dev.is_some() {
             let full = status::overheat()
                 || hottest_die.is_some_and(|t| t >= FAN_FULL_DIE)
                 || hottest_board.is_some_and(|t| t >= FAN_FULL_BOARD);
@@ -195,10 +159,10 @@ pub async fn cooling_task(mut i2c: BoardI2c, tmp464: BoardI2c, mut led_alive: Ou
                 // no reading: keep the duty
                 None => fans.duty,
             };
-            fans.set(&mut i2c, pct).await;
+            fans.set(pct).await;
             if tick.is_multiple_of(10) {
-                let rpm1 = Fans::rpm(&mut i2c, 0).await;
-                let rpm2 = Fans::rpm(&mut i2c, FAN2_OFFSET).await;
+                let rpm1 = fans.rpm(1).await;
+                let rpm2 = fans.rpm(2).await;
                 defmt::info!(
                     "board {=?} c°C, TMP464 {=?}, dies {=?}, PSU {=?}; fans {=u8} %, {=?} {=?} RPM",
                     board,

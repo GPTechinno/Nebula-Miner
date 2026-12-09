@@ -3,7 +3,7 @@
 
 use embassy_rp::gpio::{Input, Output};
 use embassy_time::{Duration, Instant, Timer};
-use embedded_hal_async::i2c::I2c;
+
 use pmbus_adapter::PmbusAdaptor;
 use smbus_adapter::SmbusAdaptor;
 use tps53647::{ADDRESSES, DEVICE_CODE, Tps53647, VidTable};
@@ -13,7 +13,7 @@ use crate::{
         OT_FAULT_C, OT_WARN_C, PHASES, TPS53647, VIN_OV_FAULT_V, VOUT_MAX_MV, VOUT_PARK_MV,
         VR_RDY_DELAY,
     },
-    bus::BoardI2c,
+    bus::{self, BoardI2c, BusMutex},
     supervisor,
 };
 
@@ -38,13 +38,17 @@ pub struct Psu {
     ready: bool,
 }
 
+/// The regulator at `addr` on `bus`.
+fn regulator(bus: &'static BusMutex, addr: u8) -> Tps53647<BoardI2c> {
+    Tps53647::new(PmbusAdaptor::new(SmbusAdaptor::new(bus::device(bus))), addr)
+}
+
 /// The address the regulator answers VOUT_MODE at: the board's first, then
 /// the others its address pins allow.
-async fn find(i2c: &mut BoardI2c) -> Option<u8> {
-    let mut mode = [0u8];
+async fn find(bus: &'static BusMutex) -> Option<u8> {
     let others = ADDRESSES.iter().copied().filter(|&a| a != TPS53647);
     for addr in core::iter::once(TPS53647).chain(others) {
-        if i2c.write_read(addr, &[0x20], &mut mode).await.is_ok() {
+        if regulator(bus, addr).get_vout_mode().await.is_ok() {
             return Some(addr);
         }
     }
@@ -54,12 +58,12 @@ async fn find(i2c: &mut BoardI2c) -> Option<u8> {
 impl Psu {
     /// The regulator off, at whichever address it answers.
     pub async fn new(
-        mut i2c: BoardI2c,
+        bus: &'static BusMutex,
         mut pwr_en: Output<'static>,
         vr_rdy: Input<'static>,
     ) -> Self {
         pwr_en.set_low();
-        let addr = match find(&mut i2c).await {
+        let addr = match find(bus).await {
             Some(addr) => {
                 if addr != TPS53647 {
                     defmt::warn!("TPS53647 at {=u8:#04x}, not {=u8:#04x}", addr, TPS53647);
@@ -71,9 +75,8 @@ impl Psu {
                 TPS53647
             }
         };
-        let pmbus = PmbusAdaptor::new(SmbusAdaptor::new(i2c));
         Self {
-            tps: Tps53647::new(pmbus, addr),
+            tps: regulator(bus, addr),
             pwr_en,
             vr_rdy,
             ready: false,

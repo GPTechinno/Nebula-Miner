@@ -79,6 +79,12 @@ checksum = "46afbd2983a5d5a7bd740ccb198caf5b82f45c40c09c0eed36052d91cb92e719"
 
 [[package]]
 name = "bitfield"
+version = "0.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f798d2d157e547aa99aab0967df39edd0b70307312b6f8bd2848e6abe40896e0"
+
+[[package]]
+name = "bitfield"
 version = "0.19.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b45721c9db4c7a20899d05efb7ad9235f50b256e980db30ffb229abf732934c3"
@@ -773,6 +779,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "emc230x"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b4ee5018e8ba8191d48e5e32c8eeec8ac4e7dcbca33e58d594de32cab38ba94"
+dependencies = [
+ "bitfield 0.17.0",
+ "defmt 0.3.101",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "emc230x-macros",
+ "fans",
+ "num_enum",
+ "thiserror",
+]
+
+[[package]]
+name = "emc230x-macros"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cbff7294e1af34e26fefbc83c52e5cfc6bae1896074611b62178111debb2cb5a"
+dependencies = [
+ "darling",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "ena"
 version = "0.14.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -792,6 +826,15 @@ name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
+
+[[package]]
+name = "fans"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c4b86613c9c9b40d8af3c93f0d9b7d3350f32dbac5e7770f1a8d44eda484b598"
+dependencies = [
+ "thiserror",
+]
 
 [[package]]
 name = "fixed"
@@ -1083,6 +1126,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "maybe-async-cfg"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8dbfaa67a76e2623580df07d6bb5e7956c0a4bae4b418314083a9c619bd66627"
+dependencies = [
+ "manyhow",
+ "proc-macro2",
+ "pulldown-cmark 0.11.3",
+ "quote",
+ "syn 1.0.109",
+]
+
+[[package]]
 name = "maybe-async-cfg2"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1090,7 +1146,7 @@ checksum = "9df1f5459b0b8b64cccd0986c29cce07056b3351828eeee9008674aaf4e3de28"
 dependencies = [
  "manyhow",
  "proc-macro2",
- "pulldown-cmark",
+ "pulldown-cmark 0.13.6",
  "quote",
  "syn 1.0.109",
 ]
@@ -1138,6 +1194,7 @@ dependencies = [
  "embedded-hal 1.0.0",
  "embedded-hal-async",
  "embedded-io-async 0.7.0",
+ "emc230x",
  "fugit",
  "nebula-hicd",
  "panic-probe",
@@ -1147,6 +1204,7 @@ dependencies = [
  "smart-leds",
  "smbus-adapter",
  "static_cell",
+ "tmp1x2",
  "tmp464",
  "tps53647",
 ]
@@ -1449,6 +1507,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "pulldown-cmark"
+version = "0.11.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "679341d22c78c6c649893cbd6c3278dcbe9fc4faa62fea3a9296ae2b50c14625"
+dependencies = [
+ "bitflags 2.13.2",
+ "memchr",
+ "unicase",
 ]
 
 [[package]]
@@ -1852,6 +1921,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ad99c4c6d32803332c548b1af0540b357b3f5fc0be8f6c6bfe8b2e6ae784070"
 dependencies = [
  "cfg-if",
+]
+
+[[package]]
+name = "tmp1x2"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "660b3d3452a63cea0c2295d6953cfe818111ded346aadd4322893e98763e7588"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "maybe-async-cfg",
+ "nb 1.1.0",
 ]
 
 [[package]]

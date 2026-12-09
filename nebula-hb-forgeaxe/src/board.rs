@@ -19,10 +19,8 @@ pub const SLG46826: u8 = 0x08;
 pub const EEPROM_PSU: u8 = 0x0B;
 /// The fan controller, two fans.
 pub const EMC2302: u8 = 0x2E;
-/// The hashboard's temperature.
-pub const TMP102_HB: u8 = 0x48;
-/// The PSU board's temperature.
-pub const TMP102_PSU: u8 = 0x49;
+// The hashboard's TMP102 at 0x48 (its address pin low), the PSU board's at
+// 0x49 (high).
 /// Its local channel and the dies of chips 0 to 3 on remote channels 1 to 4.
 pub const TMP464: u8 = 0x4A;
 /// The control board's EEPROM.

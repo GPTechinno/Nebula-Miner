@@ -127,7 +127,7 @@ async fn main(spawner: Spawner) {
     let program = PioWs2812Program::new(&mut common);
     let ring = PioWs2812::new(&mut common, sm0, p.DMA_CH0, Irqs, p.PIN_45, &program);
 
-    let psu = Psu::new(bus::device(bus), pwr_en, vr_rdy).await;
+    let psu = Psu::new(bus, pwr_en, vr_rdy).await;
     let hw = Hw {
         uart: AsicUart(uart),
         resetn,
@@ -159,7 +159,7 @@ async fn main(spawner: Spawner) {
     );
     spawner.spawn(usb_task(device).unwrap());
     spawner.spawn(supervisor::supervisor_task(bus::device(bus)).unwrap());
-    spawner.spawn(cooling::cooling_task(bus::device(bus), bus::device(bus), led_alive).unwrap());
+    spawner.spawn(cooling::cooling_task(bus, led_alive).unwrap());
     spawner.spawn(chain::chain_task(hw, server.sender()).unwrap());
 
     loop {
