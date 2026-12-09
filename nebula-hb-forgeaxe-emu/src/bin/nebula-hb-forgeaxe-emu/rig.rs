@@ -1,0 +1,233 @@
+//! The boards and the control board's side of each: a
+//! `nebula_host::session::Session` over the board's USB that starts its chain,
+//! sends it jobs and checks the shares it finds.
+//!
+//! The jobs come from a test template: each one a new merkle root, so that no
+//! two boards nor two jobs hash the same headers.
+
+use std::collections::{BTreeMap, HashMap};
+
+use nebula_hb_emberone_emu::{logs::Logs, view::LedState};
+use nebula_hb_forgeaxe_emu::forgeaxe::ForgeAxe;
+use nebula_hicd::Job;
+use nebula_host::{
+    link::MAX_FRAME,
+    session::{Event, Session},
+    share,
+};
+use sha2::{Digest, Sha256};
+
+use crate::Options;
+
+const PS_PER_MS: u64 = 1_000_000_000;
+
+/// What the control board's side of a board did.
+#[derive(Clone, Debug, Default)]
+pub struct HostView {
+    /// The chips the chain started with.
+    pub started: Option<u8>,
+    pub jobs_sent: usize,
+    pub valid: u64,
+    pub invalid: u64,
+    pub best: f64,
+    /// Valid shares by the chip that found them, from the first of the
+    /// chain (`None`: the board did not tell).
+    pub by_chip: BTreeMap<Option<u8>, u64>,
+}
+
+/// A board and the control board's side of it.
+struct Slot {
+    board: ForgeAxe,
+    session: Session,
+    logs: Logs,
+    jobs: HashMap<u32, Job>,
+    next_job_ms: Option<u64>,
+    host: HostView,
+}
+
+pub struct Rig {
+    slots: Vec<Slot>,
+    /// Nonces at the ticket difficulty, or with the easy leading zero bits.
+    threshold: f64,
+    job_ms: u64,
+    ms: u64,
+}
+
+/// The test template's job `n` for board `b`.
+fn job(b: usize, n: u32, clean: bool) -> Job {
+    let mut seed = Sha256::new();
+    seed.update(b"nebula-hb-forgeaxe-emu");
+    seed.update(b.to_le_bytes());
+    seed.update(n.to_le_bytes());
+    let merkle_root: [u8; 32] = seed.finalize().into();
+    let mut prev_hash = [0x5a; 32];
+    // a previous block hash: its last bytes, the most significant, zero
+    prev_hash[24..].fill(0);
+    Job {
+        id: n,
+        version: 0x2000_0000,
+        prev_hash,
+        merkle_root,
+        ntime: 1_764_000_000 + n,
+        nbits: 0x1703_0000,
+        clean,
+    }
+}
+
+impl Rig {
+    pub fn new(o: &Options) -> Result<Self, String> {
+        let elf = std::fs::read(&o.elf).map_err(|e| format!("{}: {e}", o.elf))?;
+        let mut slots = Vec::new();
+        for b in 0..o.boards {
+            let mut board = ForgeAxe::new(&elf, 0xF0A6_E000_0000_0000 + b as u64)?;
+            board.chip.set_fast(o.fast);
+            board.trace_uart = o.trace_uart;
+            board.chain.easy_bits = o.easy_bits;
+            board.chain.hash_budget = o.budget;
+            slots.push(Slot {
+                board,
+                session: Session::new(o.config),
+                logs: Logs::new(&elf)?,
+                jobs: HashMap::new(),
+                next_job_ms: None,
+                host: HostView::default(),
+            });
+        }
+        Ok(Self {
+            slots,
+            threshold: match o.easy_bits {
+                Some(bits) => 2f64.powi(bits as i32 - 32),
+                None => f64::from(o.config.ticket_difficulty),
+            },
+            job_ms: o.job_ms,
+            ms: 0,
+        })
+    }
+
+    /// Runs every board 1 ms; the lines they logged.
+    pub fn step(&mut self, out: &mut Vec<String>) -> Result<(), String> {
+        let mut buf = [0u8; MAX_FRAME];
+        for (b, slot) in self.slots.iter_mut().enumerate() {
+            if let Some(event) = slot.board.run_for(PS_PER_MS) {
+                return Err(format!("board {b} stopped: {event:?}"));
+            }
+            let now_ms = slot.board.chip.now() / PS_PER_MS;
+            let t = slot.board.chip.now() as f64 / PS_PER_MS as f64;
+            if let Some(rtt) = slot.logs.rtt() {
+                let bytes = slot.board.chip.rtt_read(rtt, 0);
+                for line in slot.logs.decode(&bytes) {
+                    out.push(format!("{t:>10.3} ms  [{b}] {line}"));
+                }
+            }
+            for line in std::mem::take(&mut slot.board.trace) {
+                out.push(format!("{t:>10.3} ms  [{b}] {line}"));
+            }
+            let mut p = slot.board.chip.periph();
+            for line in p.usb.take_notes() {
+                out.push(format!("{t:>10.3} ms  [{b}] {line}"));
+            }
+            let host = &mut p.usb.host;
+            if !host.configured() || !host.ports.first().is_some_and(|port| port.vendor) {
+                continue;
+            }
+            for frame in host.take_frames(0) {
+                slot.session.handle(&frame, now_ms);
+            }
+            // a new job now and then
+            if slot.session.running() && slot.next_job_ms.is_some_and(|at| now_ms >= at) {
+                let n = slot.jobs.len() as u32;
+                let j = job(b, n, n == 0);
+                slot.jobs.insert(n, j);
+                slot.session.send_job(j);
+                slot.host.jobs_sent += 1;
+                slot.next_job_ms = Some(now_ms + self.job_ms);
+            }
+            while let Some(len) = slot.session.poll_transmit(now_ms, &mut buf) {
+                host.send_frame(0, &buf[..len]);
+            }
+            drop(p);
+            while let Some(event) = slot.session.next_event() {
+                let host = &mut slot.host;
+                match event {
+                    Event::Share(s) => {
+                        let Some(j) = slot.jobs.get(&s.job_id) else {
+                            out.push(format!("{t:>10.3} ms  [{b}] share of unknown job {}", s.job_id));
+                            host.invalid += 1;
+                            continue;
+                        };
+                        let d = share::share_difficulty(j, s.version, s.nonce);
+                        if d >= self.threshold {
+                            host.valid += 1;
+                            host.best = host.best.max(d);
+                            *host.by_chip.entry(s.chip).or_default() += 1;
+                        } else {
+                            host.invalid += 1;
+                            out.push(format!(
+                                "{t:>10.3} ms  [{b}] INVALID share: job {} version {:08x} nonce {:08x} chip {:?}, difficulty {d:.3e}",
+                                s.job_id, s.version, s.nonce, s.chip
+                            ));
+                        }
+                    }
+                    Event::Started(n) => {
+                        out.push(format!("{t:>10.3} ms  [{b}] chain started, {n} chips"));
+                        host.started = Some(n);
+                        slot.next_job_ms = Some(now_ms);
+                    }
+                    Event::Status(s) => out.push(format!(
+                        "{t:>10.3} ms  [{b}] status: hashing {} {} MHz, VIN {} mV VDD {} mV {} mA, temps {:?} {:?} {:?}, jobs {} nonces {} dropped {}",
+                        s.hashing,
+                        s.freq_mhz,
+                        s.vin_mv,
+                        s.vdd_mv,
+                        s.idd_ma,
+                        s.temp_left,
+                        s.temp_right,
+                        s.temp_asic,
+                        s.jobs,
+                        s.nonces,
+                        s.rx_dropped
+                    )),
+                    other => out.push(format!("{t:>10.3} ms  [{b}] {other:?}")),
+                }
+            }
+        }
+        self.ms += 1;
+        Ok(())
+    }
+
+    /// The summary of each board.
+    pub fn summary(&self, host_s: f64) -> Vec<String> {
+        self.slots
+            .iter()
+            .enumerate()
+            .map(|(b, slot)| {
+                let chain = &slot.board.chain;
+                let (board_t, die_t) = slot.board.temperatures();
+                let (vin, vout, iout) = slot.board.power();
+                format!(
+                    "board {b}: {} jobs sent, {} taken by the chips, {} hashes, {} nonces found, {} valid share(s), {} invalid, best difficulty {:.3e}, by chip {:?}, {:.2} V in, {:.3} V {:.1} A out, {:.1} °C board {:.1} °C hottest die, fans {:.0} {:.0} RPM, heartbeat {}, ring {} {:?}, LEDs {:?}, {:.1} MIPS",
+                    slot.host.jobs_sent,
+                    chain.jobs_received,
+                    chain.hashes,
+                    chain.nonces_found,
+                    slot.host.valid,
+                    slot.host.invalid,
+                    slot.host.best,
+                    slot.host.by_chip,
+                    vin,
+                    vout,
+                    iout,
+                    board_t,
+                    die_t,
+                    slot.board.fan_rpm()[0],
+                    slot.board.fan_rpm()[1],
+                    slot.board.heartbeat(),
+                    LedState::of(slot.board.ring()).label(),
+                    slot.board.ring(),
+                    slot.board.leds(),
+                    slot.board.chip.instructions as f64 / host_s / 1e6,
+                )
+            })
+            .collect()
+    }
+}

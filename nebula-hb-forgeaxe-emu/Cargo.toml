@@ -1,0 +1,17 @@
+[package]
+name = "nebula-hb-forgeaxe-emu"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "The Braiins Forge Axe on rp2350-rax: its RP2350 running nebula-hb-forgeaxe, its four BM1370, regulator, sensors, fans and supervisor, and a control board driving it"
+
+[dependencies]
+nebula-hb-emberone-emu = { path = "../nebula-hb-emberone-emu" }
+nebula-hicd = { path = "../nebula-hicd" }
+nebula-host = { path = "../nebula-host" }
+# by path until it is pushed
+rp2350-rax = { path = "../../emulator/rp2350-rax" }
+sha2 = "0.10"
+
+[profile.release]
+debug = 1
