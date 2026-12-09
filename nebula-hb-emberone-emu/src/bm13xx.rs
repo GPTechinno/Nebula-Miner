@@ -12,6 +12,9 @@
 //! [`Chain::update`]: far below what the chips hash, so a nonce at the usual
 //! ticket difficulties is rare; [`Chain::easy_bits`] reports the hashes with
 //! that many leading zero bits instead, which a real chip would not.
+//!
+//! A chip given a die temperature ([`Chain::set_die_temperature`]) answers
+//! its ADC's die temperature conversions with it.
 
 use std::collections::{BTreeMap, VecDeque};
 
@@ -22,6 +25,18 @@ const PLL0_PARAMETER: u8 = 0x08;
 const TICKET_MASK: u8 = 0x14;
 /// Version rolling: bit 31 enables it, bits 0-15 are the mask >> 13.
 const MIDSTATE_CALC: u8 = 0xa4;
+/// The ADC's first control register, its input selector in bits 15:13, and
+/// its data: `DATA_RDY` (31), `DV1` (30:16) and `DV0` (14:0).
+const ADC_CTRL0: u8 = 0xb8;
+const ADC_VOLTAGE_DATAOUT: u8 = 0xbd;
+const ADC_DATA_RDY: u32 = 1 << 31;
+/// The die temperature's two conversions: `DV0` with the selector at 0,
+/// `DV1` with it at 7. The temperature is
+/// `(DV0 + 16384 - (DV0 + DV1) / 2) * 0.0309 - 769.25` °C.
+const DIE_SELECTOR_DV0: u32 = 0;
+const DIE_SELECTOR_DV1: u32 = 7;
+const DIE_C_PER_CODE: f64 = 0.0309;
+const DIE_C_OFFSET: f64 = 769.25;
 
 const CMD_JOB: u8 = 0x21;
 const CMD_SET_ADDR: u8 = 0x00;
@@ -146,6 +161,8 @@ struct Chip {
     /// The chip took an address since the chain went inactive.
     addressed: bool,
     regs: BTreeMap<u8, u32>,
+    /// What its ADC converts as its die's temperature, °C.
+    die_temp: Option<f64>,
 }
 
 impl Chip {
@@ -162,7 +179,28 @@ impl Chip {
             addr: 0,
             addressed: false,
             regs,
+            die_temp: None,
         }
+    }
+
+    /// Register `reg` as read: as last written, but for the ADC's data
+    /// while the chip has a die temperature and the ADC converts it.
+    fn read(&self, reg: u8) -> u32 {
+        if reg == ADC_VOLTAGE_DATAOUT
+            && let Some(t) = self.die_temp
+        {
+            // DV0 + DV1 = 32768: the temperature's code is DV0
+            let code = ((t + DIE_C_OFFSET) / DIE_C_PER_CODE)
+                .round()
+                .clamp(1.0, 32767.0) as u32;
+            let selector = self.regs.get(&ADC_CTRL0).map_or(0, |v| (v >> 13) & 7);
+            match selector {
+                DIE_SELECTOR_DV0 => return ADC_DATA_RDY | code,
+                DIE_SELECTOR_DV1 => return ADC_DATA_RDY | (32768 - code) << 16,
+                _ => {}
+            }
+        }
+        self.regs.get(&reg).copied().unwrap_or(0)
     }
 
     /// Hash frequency in MHz, from the 25 MHz reference and PLL0 (the post
@@ -234,6 +272,14 @@ impl Chain {
             return None;
         }
         self.chips.get(chip)?.regs.get(&reg).copied()
+    }
+
+    /// Chip `chip`'s die temperature, which its ADC converts (`None`: its
+    /// ADC's data reads as last written). Taken again after each reset.
+    pub fn set_die_temperature(&mut self, chip: usize, celsius: Option<f64>) {
+        if let Some(c) = self.chips.get_mut(chip) {
+            c.die_temp = celsius;
+        }
     }
 
     /// The chips in the chain.
@@ -372,7 +418,7 @@ impl Chain {
                     .chips
                     .iter()
                     .filter(|c| broadcast || c.addr == addr)
-                    .map(|c| (c.addr, c.regs.get(&reg).copied().unwrap_or(0)))
+                    .map(|c| (c.addr, c.read(reg)))
                     .collect();
                 for (chip_addr, value) in replies {
                     let mut r = vec![0xaa, 0x55, 0, 0, 0, 0, chip_addr, reg, 0];
@@ -523,6 +569,34 @@ mod tests {
         let r: Vec<u8> = chain.tx.drain(..).collect();
         let addrs: Vec<u8> = r.chunks(9).map(|f| f[6]).collect();
         assert_eq!(addrs, (0..12u8).map(|i| i * 16).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_die_temperature_reads_through_the_adc() {
+        let mut chain = Chain::new(Model::BM1370, 4);
+        chain.set_reset(false);
+        chain.receive(&command(0x53, 0, 0, None));
+        for i in 0..4u8 {
+            chain.receive(&command(0x40, i * 64, 0, None));
+        }
+        let read = |chain: &mut Chain, ctrl0: u32| {
+            chain.receive(&command(0x41, 64, ADC_CTRL0, Some(ctrl0)));
+            chain.receive(&command(0x42, 64, ADC_VOLTAGE_DATAOUT, None));
+            let r: Vec<u8> = chain.tx.drain(..).collect();
+            assert_eq!(r.len(), 9);
+            assert_eq!(r[6], 64, "chip 1 answers");
+            u32::from_be_bytes(r[2..6].try_into().unwrap())
+        };
+        // without a temperature, as written
+        assert_eq!(read(&mut chain, 0x23ac_000d), 0);
+        chain.set_die_temperature(1, Some(57.3));
+        let a = read(&mut chain, 0x23ac_000d);
+        let b = read(&mut chain, 0x23ac_e00d);
+        assert!(a & b & ADC_DATA_RDY != 0);
+        let (dv0, dv1) = (a & 0x7fff, (b >> 16) & 0x7fff);
+        let code = dv0 + 16384 - ((dv0 + dv1) >> 1);
+        let t = f64::from(code) * DIE_C_PER_CODE - DIE_C_OFFSET;
+        assert!((t - 57.3).abs() < DIE_C_PER_CODE, "{t} °C");
     }
 
     #[test]

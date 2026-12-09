@@ -15,6 +15,8 @@ run:
 # control board drives it, every share checked (`--boards 2`, `--easy-bits 16`, `--headless`).
 # `hashhammer`: HashHammer 4x70 v2 hashboards running nebula-hb-hashhammer on an RP2040 in their
 # module's place, booted by the RP2040's boot ROM, the same (`--supply-off MS --supply-on MS`).
+# `nerdqaxe`: NerdQAxe++ hashboards running nebula-hb-nerdqaxe on a Pico in their display module's
+# place, booted by the RP2040's boot ROM, the same.
 # Runs an emulator in its window, its firmware built first: `just emu cb-p4x`
 emu target *args:
     #!/usr/bin/env bash
@@ -40,8 +42,14 @@ emu target *args:
             cargo run --release -- --rom ../../upstream/pico-bootrom-rp2040/release/b2.elf {{ args }} \
                 ../nebula-hb-hashhammer/target/thumbv6m-none-eabi/release/nebula-hb-hashhammer
             ;;
+        nerdqaxe)
+            (cd nebula-hb-nerdqaxe && cargo build --release)
+            cd nebula-hb-nerdqaxe-emu
+            cargo run --release -- --rom ../../upstream/pico-bootrom-rp2040/release/b2.elf {{ args }} \
+                ../nebula-hb-nerdqaxe/target/thumbv6m-none-eabi/release/nebula-hb-nerdqaxe
+            ;;
         *)
-            echo "unknown emulator {{ target }}: cb-p4x, forgeaxe, hashhammer" >&2
+            echo "unknown emulator {{ target }}: cb-p4x, forgeaxe, hashhammer, nerdqaxe" >&2
             exit 1
             ;;
     esac

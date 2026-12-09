@@ -1,0 +1,22 @@
+[package]
+name = "nebula-hb-nerdqaxe-emu"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "The NerdQAxe++ with a Pico in its display module's place, on rp2040-rax: nebula-hb-nerdqaxe, its four BM1370, regulator, supplies, sensors and fans, and a control board driving it"
+
+[dependencies]
+nebula-hb-emberone-emu = { path = "../nebula-hb-emberone-emu" }
+nebula-hb-forgeaxe-emu = { path = "../nebula-hb-forgeaxe-emu" }
+nebula-hicd = { path = "../nebula-hicd" }
+nebula-host = { path = "../nebula-host" }
+rp2040-rax = { git = "https://github.com/GPTechinno/rp2040-rax", branch = "main" }
+sha2 = "0.10"
+png = "0.18"
+blit-ui = "0.1"
+blit-desktop = { version = "0.1", default-features = false, features = ["cpu"] }
+blit-gui = "0.1"
+blit-gui-widget = "0.1"
+
+[profile.release]
+debug = 1
