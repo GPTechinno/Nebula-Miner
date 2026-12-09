@@ -469,6 +469,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "eeprom24x"
+version = "0.7.2"
+source = "git+https://github.com/Georges760/eeprom24x-rs?branch=async#ed4058c318c4821c3305d224b3a1ba9108c21fe4"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "embedded-storage",
+ "maybe-async-cfg",
+]
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1174,6 +1185,7 @@ dependencies = [
  "cortex-m-rt",
  "defmt 1.2.0",
  "defmt-rtt",
+ "eeprom24x",
  "embassy-embedded-hal",
  "embassy-executor",
  "embassy-futures",

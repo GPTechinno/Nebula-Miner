@@ -86,7 +86,7 @@ impl Fans {
 
 #[embassy_executor::task]
 pub async fn cooling_task(bus: &'static BusMutex, mut led_alive: Output<'static>) {
-    crate::eeprom::log_all(&mut bus::device(bus)).await;
+    crate::eeprom::log_all(bus).await;
     let mut fans = Fans::probe(bus).await;
     let mut tmp_hb = Tmp1x2::new(bus::device(bus), SlaveAddr::Default);
     let mut tmp_psu = Tmp1x2::new(bus::device(bus), SlaveAddr::Alternative(false, true));
