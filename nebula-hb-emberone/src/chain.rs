@@ -29,7 +29,7 @@ use smart_leds::RGB8;
 
 use crate::{
     app::AppTx,
-    board::{ASIC_BAUDRATE, ASIC_CNT, MAX_TEMP},
+    board::{ASIC_BAUDRATE, ASIC_CNT, FREQ_MHZ, MAX_TEMP, VDD_MV},
     power::{self, Tps546},
     uart::AsicUart,
 };
@@ -246,13 +246,16 @@ async fn run(
     config: ChainConfig,
     sender: &Sender<AppTx>,
 ) -> (Option<Command>, bool) {
+    // the board's own settings unless given
+    let vdd_mv = config.vdd_mv.unwrap_or(VDD_MV);
+    let freq_mhz = config.freq_mhz.unwrap_or(FREQ_MHZ);
     update(|s| {
         s.jobs = 0;
         s.nonces = 0;
         s.rx_dropped = 0;
         s.asic_cnt = 0;
     });
-    if let Err(e) = power_on(hw, tps, config.vdd_mv).await {
+    if let Err(e) = power_on(hw, tps, vdd_mv).await {
         STARTED.signal(Err(e));
         return (None, false);
     }
@@ -264,7 +267,7 @@ async fn run(
         ..
     } = hw;
     uart.0.set_baudrate(ASIC_BAUDRATE);
-    let mut chain = match start(uart, resetn, &config).await {
+    let mut chain = match start(uart, resetn, &config, freq_mhz).await {
         Ok(chain) => chain,
         Err(e) => {
             defmt::error!("chain: {}", e);
@@ -276,13 +279,13 @@ async fn run(
     defmt::info!(
         "{=usize} chips at {=u16} MHz, {=f32} GH/s expected",
         asic_cnt,
-        config.freq_mhz,
+        freq_mhz,
         chain.theoretical_hashrate_ghs()
     );
     update(|s| {
         s.hashing = true;
         s.asic_cnt = asic_cnt as u8;
-        s.freq_mhz = config.freq_mhz;
+        s.freq_mhz = freq_mhz;
     });
     telemetry(i2c, Some(tps)).await;
     STARTED.signal(Ok(asic_cnt as u8));
@@ -362,6 +365,7 @@ async fn start<'a>(
     uart: &'a mut AsicUart,
     resetn: &'a mut Output<'static>,
     config: &ChainConfig,
+    freq_mhz: u16,
 ) -> Result<AsicChain<'a>, ChainError> {
     let mut chain = Chain::enumerate(BM1362::default(), uart, NoBusy, resetn, Delay)
         .await
@@ -377,7 +381,7 @@ async fn start<'a>(
     chain.init(config.ticket_difficulty).await.map_err(serial)?;
     chain.reset_all_cores().await.map_err(serial)?;
     chain
-        .set_hash_freq(HertzU64::MHz(u64::from(config.freq_mhz)))
+        .set_hash_freq(HertzU64::MHz(u64::from(freq_mhz)))
         .await
         .map_err(serial)?;
     // also with a mask of 0: the jobs then carry the block header

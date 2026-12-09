@@ -49,11 +49,11 @@ pub const POOL_PASS: &str = or(option_env!("POOL_PASS"), "x");
 /// The version bits asked of the pool (BIP 320).
 pub const VERSION_MASK: u32 = 0x1fff_e000;
 
-/// The hashboards' chains: an emberOne/00 at 0.35 V per chip, 525 MHz.
+/// The hashboards' chains: each at its own supply and frequency.
 pub const fn chain_config(version_mask: u32) -> ChainConfig {
     ChainConfig {
-        vdd_mv: 4200,
-        freq_mhz: 525,
+        vdd_mv: None,
+        freq_mhz: None,
         ticket_difficulty: 256,
         version_mask,
     }

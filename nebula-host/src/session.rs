@@ -7,8 +7,8 @@
 
 use heapless::{Deque, String};
 use nebula_hicd::{
-    Asic, Board, ChainConfig, ChainError, GetInfoEndpoint, GetStatusEndpoint, Job, JobTopic, Share,
-    ShareTopic, StartChainEndpoint, Status, StopChainEndpoint,
+    ChainConfig, ChainError, GetInfoEndpoint, GetStatusEndpoint, Job, JobTopic, Share, ShareTopic,
+    StartChainEndpoint, Status, StopChainEndpoint,
 };
 
 use crate::link::{self, Incoming};
@@ -26,9 +26,22 @@ const RETRY_MS: u64 = 10_000;
 #[derive(Debug, Clone, PartialEq)]
 pub struct BoardInfo {
     pub version: String<16>,
-    pub board: Board,
-    pub asic: Asic,
+    /// The board's name.
+    pub board: String<32>,
+    /// Its chips' name.
+    pub asic: String<16>,
     pub asic_cnt: u8,
+}
+
+/// `s`, cut to the characters that fit.
+fn fit<const N: usize>(s: &str) -> String<N> {
+    let mut out = String::new();
+    for c in s.chars() {
+        if out.push(c).is_err() {
+            break;
+        }
+    }
+    out
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -186,12 +199,10 @@ impl Session {
         match request {
             Request::Info => {
                 let Some(info) = msg.info() else { return };
-                let mut version = String::new();
-                let _ = version.push_str(&info.version[..info.version.len().min(16)]);
                 let info = BoardInfo {
-                    version,
-                    board: info.board,
-                    asic: info.asic,
+                    version: fit(info.version),
+                    board: fit(info.board),
+                    asic: fit(info.asic),
                     asic_cnt: info.asic_cnt,
                 };
                 self.info = Some(info.clone());

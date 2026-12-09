@@ -308,14 +308,14 @@ fn boards(root: &mut Flex<'_>, status: &Status) {
                     let title = if board.name.is_empty() {
                         "hashboard"
                     } else {
-                        board.name
+                        board.name.as_str()
                     };
                     name.child().build(|ui: Ui<'_>| bold(ui, title, 13.0, TEXT));
                     let detail = if board.chips > 0 {
                         format!(
                             "{} × {} · firmware {}",
                             board.chips,
-                            board.asic,
+                            board.asic.as_str(),
                             board.firmware.as_str()
                         )
                     } else {

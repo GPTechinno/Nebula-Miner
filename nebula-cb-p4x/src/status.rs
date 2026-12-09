@@ -65,9 +65,9 @@ pub enum ChainFault {
 pub struct Board {
     pub state: BoardState,
     /// Its design, as it names it: `emberOne/00`.
-    pub name: &'static str,
-    /// Its chips: `BM1362`.
-    pub asic: &'static str,
+    pub name: String<32>,
+    /// Its chips, as it names them: `BM1362`.
+    pub asic: String<16>,
     /// The chips it carries, or that answered once the chain runs.
     pub chips: u8,
     pub firmware: String<16>,
@@ -83,8 +83,8 @@ impl Board {
     const fn new() -> Self {
         Self {
             state: BoardState::Attached,
-            name: "",
-            asic: "",
+            name: String::new(),
+            asic: String::new(),
             chips: 0,
             firmware: String::new(),
             ghs: 0.0,

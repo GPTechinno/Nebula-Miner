@@ -14,7 +14,7 @@ use embassy_sync::{
 use embassy_time::{Instant, Timer};
 use embassy_usb_driver::host::{PipeError, UsbHostAllocator, UsbPipe, pipe};
 use heapless::Vec;
-use nebula_hicd::{Asic, ChainError, Job};
+use nebula_hicd::{ChainError, Job};
 use nebula_host::{
     link::MAX_FRAME,
     session::{Event, Session},
@@ -101,22 +101,6 @@ pub async fn board_task(slot: usize, mut rx: InPipe, mut tx: OutPipe) {
     usb::release(slot);
 }
 
-/// The board's design, as the dashboard names it.
-fn board_name(board: nebula_hicd::Board) -> &'static str {
-    match board {
-        nebula_hicd::Board::EmberOne00 => "emberOne/00",
-    }
-}
-
-fn asic_name(asic: Asic) -> &'static str {
-    match asic {
-        Asic::Bm1362 => "BM1362",
-        Asic::Bm1366 => "BM1366",
-        Asic::Bm1368 => "BM1368",
-        Asic::Bm1370 => "BM1370",
-    }
-}
-
 /// A job sent to the board, kept for its shares.
 struct Sent {
     job: Job,
@@ -165,14 +149,14 @@ async fn run(
                     info!(
                         "board {}: {} {} x {}, firmware {}",
                         slot,
-                        i.board,
+                        i.board.as_str(),
                         i.asic_cnt,
-                        i.asic,
+                        i.asic.as_str(),
                         i.version.as_str()
                     );
                     status::board(slot, |b| {
-                        b.name = board_name(i.board);
-                        b.asic = asic_name(i.asic);
+                        b.name = i.board.clone();
+                        b.asic = i.asic.clone();
                         b.chips = i.asic_cnt;
                         b.firmware = i.version.clone();
                         if b.state == BoardState::Attached {

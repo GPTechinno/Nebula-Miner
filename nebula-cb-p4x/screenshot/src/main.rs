@@ -112,20 +112,20 @@ fn save_png(name: &str, pixels: &[Rgb565]) {
     println!("{path}");
 }
 
-fn firmware(version: &str) -> String<16> {
-    let mut s = String::new();
-    let _ = s.push_str(version);
-    s
+fn text<const N: usize>(s: &str) -> String<N> {
+    let mut out = String::new();
+    let _ = out.push_str(s);
+    out
 }
 
 /// A board of twelve BM1362.
 fn emberone(state: BoardState, ghs: f32, temp_c: Option<f32>) -> Board {
     Board {
         state,
-        name: "emberOne/00",
-        asic: "BM1362",
+        name: text("emberOne/00"),
+        asic: text("BM1362"),
         chips: 12,
-        firmware: firmware("0.2.0"),
+        firmware: text("0.2.0"),
         ghs,
         temp_c,
         vin: Some(12.1),
@@ -161,7 +161,7 @@ fn mining() -> Status {
 fn starting() -> Status {
     let mut found = emberone(BoardState::Attached, 0.0, None);
     found.chips = 0;
-    found.name = "";
+    found.name = String::new();
     found.vin = None;
     Status {
         link: false,

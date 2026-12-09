@@ -145,9 +145,9 @@ async fn run(
                 Event::Info(i) => info!(
                     "board {}: {} {} x {}, firmware {}",
                     slot,
-                    i.board,
+                    i.board.as_str(),
                     i.asic_cnt,
-                    i.asic,
+                    i.asic.as_str(),
                     i.version.as_str()
                 ),
                 Event::Started(n) => {

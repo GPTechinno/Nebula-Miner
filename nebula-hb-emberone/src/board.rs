@@ -1,11 +1,13 @@
 //! The emberOne/00: twelve BM1362 in series on UART1, their supply from a
 //! TPS546D24A, two temperature sensors, all on I2C1.
 
-use nebula_hicd::{Asic, Board};
-
-pub const BOARD: Board = Board::EmberOne00;
-pub const ASIC: Asic = Asic::Bm1362;
+pub const BOARD: &str = "emberOne/00";
+pub const ASIC: &str = "BM1362";
 pub const ASIC_CNT: usize = 12;
+
+/// The chain's own supply and frequency: 0.35 V per chip in series, 525 MHz.
+pub const VDD_MV: u16 = 4200;
+pub const FREQ_MHZ: u16 = 525;
 
 /// I2C addresses.
 pub const TPS546: u8 = 0x24;

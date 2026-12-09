@@ -15,43 +15,31 @@ use postcard_rpc::{TopicDirection, endpoints, topics};
 use postcard_schema::Schema;
 use serde::{Deserialize, Serialize};
 
-/// The hashboard's design.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
-pub enum Board {
-    /// The emberOne/00: twelve BM1362 in series, a TPS546D24A for their
-    /// supply.
-    EmberOne00,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
-pub enum Asic {
-    Bm1362,
-    Bm1366,
-    Bm1368,
-    Bm1370,
-}
-
+/// What a hashboard says of itself. The control board only shows it: a
+/// hashboard runs its chain with its own settings unless told otherwise
+/// (see [`ChainConfig`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct Info<'a> {
     /// The firmware's version.
     pub version: &'a str,
-    pub board: Board,
-    pub asic: Asic,
+    /// The board's name: `emberOne/00`.
+    pub board: &'a str,
+    /// Its chips' name: `BM1362`.
+    pub asic: &'a str,
     /// The chips the board carries.
     pub asic_cnt: u8,
 }
 
-/// How to run the chain.
+/// How to run the chain. The supply and the frequency are the board's own
+/// unless given.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct ChainConfig {
     /// The supply of the whole chain, mV.
-    pub vdd_mv: u16,
+    pub vdd_mv: Option<u16>,
     /// The hash frequency, MHz.
-    pub freq_mhz: u16,
+    pub freq_mhz: Option<u16>,
     /// The chips report the nonces of at least this difficulty (rounded down
     /// to a power of two).
     pub ticket_difficulty: u32,
@@ -86,8 +74,8 @@ pub struct Status {
     pub vdd_mv: u32,
     /// The chain's current, mA.
     pub idd_ma: u32,
-    /// Board temperatures, in hundredths of °C: the left sensor, the right
-    /// one and the chip diode it reads (`None` when not readable).
+    /// Board temperatures, in hundredths of °C (`None` when not readable):
+    /// two board sensors and the hottest chip diode read.
     pub temp_left: Option<i16>,
     pub temp_right: Option<i16>,
     pub temp_asic: Option<i16>,
