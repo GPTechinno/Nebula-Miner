@@ -1,16 +1,19 @@
 //! The hashboards a control board emulator puts on its port: an emberOne/00
-//! (its RP2040 on rp2040-rax) or a Forge Axe (its RP2350 on rp2350-rax), each
+//! (its RP2040 on rp2040-rax), a Forge Axe (its RP2350 on rp2350-rax) or a
+//! HashHammer 4x70 v2 (an RP2040 on rp2040-rax in its module's place), each
 //! with its USB driven by the control board's host; and what a window shows
 //! of each.
 
 use nebula_hb_emberone_emu::{bm13xx::Chain, emberone::EmberOne, view as emberone_view};
 use nebula_hb_forgeaxe_emu::{forgeaxe::ForgeAxe, view as forgeaxe_view};
+use nebula_hb_hashhammer_emu::{hashhammer::HashHammer, view as hashhammer_view};
 
 use crate::{Device, Rp2040Port, Rp2350Port};
 
 pub enum Hashboard {
     EmberOne(Box<EmberOne>),
     ForgeAxe(Box<ForgeAxe>),
+    HashHammer(Box<HashHammer>),
 }
 
 impl Hashboard {
@@ -29,11 +32,20 @@ impl Hashboard {
         Ok(Self::ForgeAxe(Box::new(board)))
     }
 
+    /// A HashHammer 4x70 v2 booted by the RP2040's boot ROM `rom`, with `elf`
+    /// in its module's flash, `unique_id` its flash's unique ID; its 12 V on.
+    pub fn hashhammer(rom: Vec<u8>, elf: &[u8], unique_id: u64) -> Result<Self, String> {
+        let board = HashHammer::new(rom, elf, unique_id)?;
+        board.chip.periph().usb.external_host = true;
+        Ok(Self::HashHammer(Box::new(board)))
+    }
+
     /// The board's design.
     pub fn name(&self) -> &'static str {
         match self {
             Self::EmberOne(_) => "emberOne/00",
             Self::ForgeAxe(_) => "Forge Axe",
+            Self::HashHammer(_) => "HashHammer 4x70 v2",
         }
     }
 
@@ -41,6 +53,7 @@ impl Hashboard {
         match self {
             Self::EmberOne(b) => &b.chain,
             Self::ForgeAxe(b) => &b.chain,
+            Self::HashHammer(b) => &b.chain,
         }
     }
 
@@ -48,6 +61,7 @@ impl Hashboard {
         match self {
             Self::EmberOne(b) => &mut b.chain,
             Self::ForgeAxe(b) => &mut b.chain,
+            Self::HashHammer(b) => &mut b.chain,
         }
     }
 
@@ -56,6 +70,7 @@ impl Hashboard {
         match self {
             Self::EmberOne(b) => b.chip.set_fast(on),
             Self::ForgeAxe(b) => b.chip.set_fast(on),
+            Self::HashHammer(b) => b.chip.set_fast(on),
         }
     }
 
@@ -64,6 +79,7 @@ impl Hashboard {
         match self {
             Self::EmberOne(b) => b.run_for(duration).map(|e| format!("{e:?}")),
             Self::ForgeAxe(b) => b.run_for(duration).map(|e| format!("{e:?}")),
+            Self::HashHammer(b) => b.run_for(duration).map(|e| format!("{e:?}")),
         }
     }
 
@@ -73,6 +89,7 @@ impl Hashboard {
         match self {
             Self::EmberOne(b) => b.chip.rtt_read(control_block, channel),
             Self::ForgeAxe(b) => b.chip.rtt_read(control_block, channel),
+            Self::HashHammer(b) => b.chip.rtt_read(control_block, channel),
         }
     }
 
@@ -81,6 +98,7 @@ impl Hashboard {
         match self {
             Self::EmberOne(b) => b.chip.periph().usb.take_notes(),
             Self::ForgeAxe(b) => b.chip.periph().usb.take_notes(),
+            Self::HashHammer(b) => b.chip.periph().usb.take_notes(),
         }
     }
 
@@ -89,6 +107,7 @@ impl Hashboard {
         match self {
             Self::EmberOne(b) => b.chip.periph().usb.dev.address(),
             Self::ForgeAxe(b) => b.chip.periph().usb.dev.address(),
+            Self::HashHammer(b) => b.chip.periph().usb.dev.address(),
         }
     }
 
@@ -97,6 +116,7 @@ impl Hashboard {
         match self {
             Self::EmberOne(b) => Box::new(Rp2040Port(b.chip.periph_handle())),
             Self::ForgeAxe(b) => Box::new(Rp2350Port(b.chip.periph_handle())),
+            Self::HashHammer(b) => Box::new(Rp2040Port(b.chip.periph_handle())),
         }
     }
 }
@@ -106,6 +126,7 @@ impl Hashboard {
 pub enum View {
     EmberOne(emberone_view::BoardView),
     ForgeAxe(forgeaxe_view::BoardView),
+    HashHammer(hashhammer_view::BoardView),
 }
 
 impl Default for View {
@@ -118,6 +139,7 @@ impl Default for View {
 pub enum Viewer {
     EmberOne(emberone_view::Viewer),
     ForgeAxe(forgeaxe_view::Viewer),
+    HashHammer(hashhammer_view::Viewer),
 }
 
 impl Viewer {
@@ -125,6 +147,7 @@ impl Viewer {
         match board {
             Hashboard::EmberOne(_) => Self::EmberOne(Default::default()),
             Hashboard::ForgeAxe(_) => Self::ForgeAxe(Default::default()),
+            Hashboard::HashHammer(_) => Self::HashHammer(Default::default()),
         }
     }
 
@@ -132,6 +155,7 @@ impl Viewer {
         match (self, board) {
             (Self::EmberOne(v), Hashboard::EmberOne(b)) => View::EmberOne(v.view(b)),
             (Self::ForgeAxe(v), Hashboard::ForgeAxe(b)) => View::ForgeAxe(v.view(b)),
+            (Self::HashHammer(v), Hashboard::HashHammer(b)) => View::HashHammer(v.view(b)),
             (viewer, board) => {
                 *viewer = Self::of(board);
                 viewer.view(board)

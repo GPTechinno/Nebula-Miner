@@ -50,7 +50,12 @@ and the boards' USB devices on it are `nebula-usb-hub`'s, which `nebula-cb-p4x-e
 CoreP4X's USB-C port too. With `--forgeaxe ELF`, Forge Axes too (`--forgeaxes N`, 1 by
 default, after the emberOne/00s, seven boards in all; `HB_ELF` may then be left out):
 `nebula-hb-forgeaxe-emu`'s, their RP2350 on rp2350-rax running `nebula-hb-forgeaxe`, starting
-their chain at their own supply and frequency, as every board does.
+their chain at their own supply and frequency, as every board does. With `--hashhammer ELF`,
+HashHammer 4x70 v2 too (`--hashhammers N`, 1 by default, after the Forge Axes, within the same
+seven): `nebula-hb-hashhammer-emu`'s, an RP2040 in their module's place on rp2040-rax, booted by
+the same boot ROM (`--rom`), running `nebula-hb-hashhammer`, their 12 V on; their four BM1370
+start after a frequency ramp of about 56 s. The window draws each board as its own emulator
+does.
 
 The NUCLEO's Ethernet reaches a router on the host (DHCP, DNS, NAT; the host is 10.0.2.2), and a
 test Stratum V1 pool listens on 127.0.0.1:3333 (`--pool-port`, `--no-pool`): BIP 310 version

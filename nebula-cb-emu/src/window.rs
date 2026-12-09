@@ -24,6 +24,7 @@ use nebula_hb_emberone_emu::gui::{
 };
 use nebula_hb_emberone_emu::pace::Pace;
 use nebula_hb_forgeaxe_emu::gui::board_card as forgeaxe_card;
+use nebula_hb_hashhammer_emu::gui::board_card as hashhammer_card;
 use nebula_test_pool::Stats;
 use nebula_usb_hub::hashboard::View;
 use stm32h7_rax::devices::rcc::RESET_PIN;
@@ -622,6 +623,9 @@ impl Application for App {
                     View::ForgeAxe(view) => {
                         forgeaxe_card(ui, &title, view, SIDE, &[note], &buttons)
                     }
+                    View::HashHammer(view) => {
+                        hashhammer_card(ui, &title, view, SIDE, &[note], &buttons)
+                    }
                 });
                 if clicked.is_some() {
                     plug = Some((b, !port.plugged));
@@ -692,7 +696,9 @@ impl Application for App {
 
 /// Opens the window with the miner of `o` running on `pool`, until it closes.
 pub fn run(o: Options, pool: Option<Arc<Mutex<Stats>>>) {
-    let rows = (o.boards + o.forgeaxes).div_ceil(PER_ROW).max(1);
+    let rows = (o.boards + o.forgeaxes + o.hashhammers)
+        .div_ceil(PER_ROW)
+        .max(1);
     *HANDOFF.lock().unwrap() = Some((o, pool));
     blit_desktop::run::<App>(Config {
         title: "Nebula miner emulator".into(),

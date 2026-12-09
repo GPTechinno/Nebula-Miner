@@ -269,9 +269,13 @@ pub fn board_card(
             .radius(BorderRadius::all(8.0)),
     );
     {
-        let mut head = card
-            .child()
-            .layout(flex::row().gap(8.0).align(Align::Center));
+        // a narrow card puts its state under its title
+        let layout = if side < 300.0 {
+            flex::column().gap(2.0)
+        } else {
+            flex::row().gap(8.0).align(Align::Center)
+        };
+        let mut head = card.child().layout(layout);
         head.child()
             .build(|ui: Ui<'_>| text(ui, title, 14.0, ACCENT));
         let (label, color) = match &view.stopped {
@@ -293,26 +297,30 @@ pub fn board_card(
         )
         .build(|ui: Ui<'_>| drawing(ui, view, side));
     let plural = |n: u64, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
-    let lines = [
-        (
-            format!(
-                "VDD {:.3} V  {:.1} A  {:.0} W  (VIN {:.1} V)",
-                view.vdd,
-                view.idd,
-                view.vdd * view.idd,
-                view.vin
-            ),
-            TEXT,
+    let temperatures = format!(
+        "{:.1} °C board  {:.1} °C hottest die",
+        view.board_temp,
+        view.hottest_die()
+    );
+    let regulator = format!("{:.1} °C regulator", view.vrm_temp);
+    let mut lines = vec![(
+        format!(
+            "VDD {:.3} V  {:.1} A  {:.0} W  (VIN {:.1} V)",
+            view.vdd,
+            view.idd,
+            view.vdd * view.idd,
+            view.vin
         ),
-        (
-            format!(
-                "{:.1} °C board  {:.1} °C hottest die  {:.1} °C regulator",
-                view.board_temp,
-                view.hottest_die(),
-                view.vrm_temp
-            ),
-            TEXT,
-        ),
+        TEXT,
+    )];
+    // a narrow card gives the regulator's temperature a line of its own
+    if side < 300.0 {
+        lines.push((temperatures, TEXT));
+        lines.push((regulator, TEXT));
+    } else {
+        lines.push((format!("{temperatures}  {regulator}"), TEXT));
+    }
+    lines.extend([
         (
             if view.hashing {
                 format!("{:.0} MHz  {}", view.freq_mhz, si(view.nominal, "H/s"))
@@ -332,7 +340,7 @@ pub fn board_card(
             MUTED,
         ),
         (format!("{} emulated", si(view.emulated, "H/s")), MUTED),
-    ];
+    ]);
     let size = if side < 300.0 { 11.0 } else { 12.0 };
     for (line, color) in lines.iter().chain(notes) {
         card.child()

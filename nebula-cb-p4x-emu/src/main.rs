@@ -2,9 +2,10 @@
 //! esp32p4-rax running `nebula-cb-p4x`, its log out of UART0; the M5IOE1 and
 //! the PM1 on its internal I2C bus, the IP101GRI Ethernet PHY and a network
 //! to the host, the ST7102 panel on the MIPI DSI link, emberOne/00
-//! hashboards (rp2040-rax running `nebula-hb-emberone`) and Forge Axes
-//! (rp2350-rax running `nebula-hb-forgeaxe`, `--forgeaxe`) on a USB hub on its
-//! USB-C host port, a test Stratum V1 pool on the host.
+//! hashboards (rp2040-rax running `nebula-hb-emberone`), Forge Axes
+//! (rp2350-rax running `nebula-hb-forgeaxe`, `--forgeaxe`) and HashHammer
+//! 4x70 v2 (rp2040-rax running `nebula-hb-hashhammer`, `--hashhammer`) on a
+//! USB hub on its USB-C host port, a test Stratum V1 pool on the host.
 //!
 //! In a window by default: the CoreP4X drawn with its 480 × 480 screen
 //! showing what the firmware draws, the control board's state, the test
@@ -47,6 +48,9 @@ pub struct Options {
     /// The Forge Axe's firmware, and how many.
     forgeaxe: Option<String>,
     forgeaxes: usize,
+    /// The HashHammer's firmware, and how many.
+    hashhammer: Option<String>,
+    hashhammers: usize,
     direct: bool,
     ms: u64,
     fast: bool,
@@ -70,7 +74,8 @@ fn usage() -> String {
     "usage: nebula-cb-p4x-emu [--rom FILE] [--hb-rom FILE] [--ms N] [--realtime] [--unmodelled] \
      [--boards N] [--direct] [--fast] [--easy-bits N] [--budget N] [--pool-port P | --no-pool] \
      [--pool-diff D] [--job-s S] [--quiet] [--trace-net] [--headless] [--screen-png FILE] \
-     [--unplug B@MS] [--plug B@MS] [--forgeaxe ELF] [--forgeaxes N] CB_ELF [HB_ELF]"
+     [--unplug B@MS] [--plug B@MS] [--forgeaxe ELF] [--forgeaxes N] [--hashhammer ELF] \
+     [--hashhammers N] CB_ELF [HB_ELF]"
         .into()
 }
 
@@ -99,6 +104,8 @@ fn options() -> Result<Options, String> {
         boards: 1,
         forgeaxe: None,
         forgeaxes: 1,
+        hashhammer: None,
+        hashhammers: 1,
         direct: false,
         ms: 60_000,
         fast: false,
@@ -128,6 +135,8 @@ fn options() -> Result<Options, String> {
             "--boards" => o.boards = number(value("--boards")?)? as usize,
             "--forgeaxe" => o.forgeaxe = Some(value("--forgeaxe")?),
             "--forgeaxes" => o.forgeaxes = number(value("--forgeaxes")?)? as usize,
+            "--hashhammer" => o.hashhammer = Some(value("--hashhammer")?),
+            "--hashhammers" => o.hashhammers = number(value("--hashhammers")?)? as usize,
             "--direct" => o.direct = true,
             "--ms" => o.ms = number(value("--ms")?)?,
             "--fast" => o.fast = true,
@@ -166,12 +175,16 @@ fn options() -> Result<Options, String> {
     if o.forgeaxe.is_none() {
         o.forgeaxes = 0;
     }
+    if o.hashhammer.is_none() {
+        o.hashhammers = 0;
+    }
     if o.direct {
         // the first board alone
+        o.hashhammers = o.hashhammers.min(usize::from(o.boards + o.forgeaxes == 0));
         o.forgeaxes = o.forgeaxes.min(usize::from(o.boards == 0));
         o.boards = o.boards.min(1);
     }
-    if o.boards + o.forgeaxes > MAX_BOARDS {
+    if o.boards + o.forgeaxes + o.hashhammers > MAX_BOARDS {
         return Err(format!(
             "{MAX_BOARDS} hashboards at most, the firmware's: the OTG's 8 host channels"
         ));
@@ -185,7 +198,7 @@ fn options() -> Result<Options, String> {
     if let Some(&(_, b, _)) = o
         .plug_events
         .iter()
-        .find(|(_, b, _)| *b >= o.boards + o.forgeaxes)
+        .find(|(_, b, _)| *b >= o.boards + o.forgeaxes + o.hashhammers)
     {
         return Err(format!("--unplug, --plug: no hashboard {b}"));
     }
@@ -203,19 +216,26 @@ pub fn usb_c_line(o: &Options) -> String {
     if let Some(fa) = &o.forgeaxe {
         boards.push(format!("{} Forge Axe of {fa}", o.forgeaxes));
     }
-    let what = if boards.is_empty() {
-        "nothing (no HB_ELF nor --forgeaxe)".to_string()
-    } else {
+    if let Some(hh) = &o.hashhammer {
+        boards.push(format!("{} HashHammer 4x70 v2 of {hh}", o.hashhammers));
+    }
+    let what = if let Some((last, first)) = boards.split_last() {
         let easy = o
             .easy_bits
             .map(|bits| format!(", {bits} easy bits"))
             .unwrap_or_default();
+        let boards = if first.is_empty() {
+            last.clone()
+        } else {
+            format!("{} and {last}", first.join(", "))
+        };
         format!(
-            "{} {}{easy}, {} hashes a slice",
-            boards.join(" and "),
+            "{boards} {}{easy}, {} hashes a slice",
             if o.direct { "alone" } else { "on a hub" },
             o.budget
         )
+    } else {
+        "nothing (no HB_ELF, --forgeaxe nor --hashhammer)".to_string()
     };
     format!("{:>10.3} ms  [cb] emu: on the USB-C host port: {what}", 0.0)
 }

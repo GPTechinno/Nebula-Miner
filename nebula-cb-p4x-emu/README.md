@@ -165,6 +165,10 @@ The firmware runs on the emulated ESP32-P4 at 400 MHz, its board around it:
   `nebula-hb-forgeaxe-emu`'s, their RP2350 on rp2350-rax running `nebula-hb-forgeaxe`, their
   four BM1370 starting at their own 1.15 V and 600 MHz (the control board gives no supply nor
   frequency, and knows no board: a board names itself), a minute later for their frequency ramp;
+  with `--hashhammer ELF`, HashHammer 4x70 v2 too (`--hashhammers N`, 1 by default), after the
+  Forge Axes: `nebula-hb-hashhammer-emu`'s, an RP2040 in their module's place on rp2040-rax,
+  booted by the same boot ROM (`--hb-rom`), running `nebula-hb-hashhammer`, their 12 V on, their
+  four BM1370 starting at their own supply and frequency after a ramp of about 56 s;
   the window draws each board as its own emulator does;
 - a test Stratum V1 pool on 127.0.0.1:3333 (`--pool-port`, `--no-pool`), `nebula-test-pool`, which
   `nebula-cb-emu` runs too: BIP 310 version rolling, a difficulty of 1e-5 (`--pool-diff`), a new
@@ -212,9 +216,10 @@ USB Serial/JTAG's log, which the firmware moves to UART0).
 - the hashboards: their firmware (`HB_ELF`, after the control board's ELF), `--hb-rom FILE` (the
   RP2040's boot ROM, `b2.elf`; by default `../../upstream/pico-bootrom-rp2040/release/b2.elf` from
   this crate), `--boards N` (1 by default, 3 at most), `--direct`, `--fast`, `--easy-bits N`,
-  `--budget N`, as `nebula-cb-emu` takes them; `--forgeaxe ELF` and `--forgeaxes N` (the boards
-  together 3 at most; without `HB_ELF`, Forge Axes alone); `--unplug B@MS` and `--plug B@MS` (with
-  `--headless`, repeatable).
+  `--budget N`, as `nebula-cb-emu` takes them; `--forgeaxe ELF` and `--forgeaxes N`,
+  `--hashhammer ELF` and `--hashhammers N` (the boards together 3 at most; without `HB_ELF`,
+  Forge Axes or HashHammers alone); `--unplug B@MS` and `--plug B@MS` (with `--headless`,
+  repeatable).
 
 ## Building
 
