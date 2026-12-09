@@ -1,6 +1,8 @@
 //! What a control board emulator puts on its USB host port: a full-speed hub
-//! and the hashboards' RP2040s (emulated by rp2040-rax) on its ports
-//! ([`Hub`]), or one RP2040 alone ([`Direct`]).
+//! and the hashboards' chips on its ports ([`Hub`]), or one alone
+//! ([`Direct`]): an RP2040 (rp2040-rax, [`Rp2040Port`]) or an RP2350
+//! (rp2350-rax, [`Rp2350Port`]), each a [`Device`]. The boards themselves, an
+//! emberOne/00 or a Forge Axe, are [`hashboard::Hashboard`]s.
 //!
 //! Both are a [`Bus`]: what a host controller's root port reaches, at full
 //! speed, transaction by transaction. Each emulator adapts it to its SoC's
@@ -14,12 +16,12 @@
 //! while it is plugged in ([`Plugs`]) and its pull-up is on. The hub, or the
 //! board alone, is on the root port while the host port's VBUS is on.
 
+pub mod hashboard;
+
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
 };
-
-use rp2040_rax::devices::{Peripherals as Rp2040Peripherals, usb::Handshake as RpHandshake};
 
 const MPS0: usize = 64;
 /// Frames a port reset lasts.
@@ -65,54 +67,85 @@ pub fn plugs(n: usize) -> Plugs {
     (0..n).map(|_| AtomicBool::new(true)).collect()
 }
 
-/// An RP2040's USB device, as a bus reaches it.
-pub struct Rp2040Port(pub Arc<Mutex<Rp2040Peripherals>>);
-
-impl Rp2040Port {
-    fn with<T>(&self, f: impl FnOnce(&mut rp2040_rax::devices::usb::Device) -> T) -> T {
-        let mut p = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        f(&mut p.usb.dev)
-    }
-
-    fn attached(&self) -> bool {
-        self.with(|d| d.pullup())
-    }
-
-    fn address(&self) -> u8 {
-        self.with(|d| d.address())
-    }
-
-    fn reset(&self) {
-        self.with(|d| d.bus_reset());
-    }
-
-    fn setup(&self, packet: [u8; 8]) -> Handshake {
-        self.with(|d| d.setup(packet));
-        Handshake::Ack
-    }
-
-    fn transact_in(&self, ep: u8) -> Handshake {
-        convert(self.with(|d| d.transact_in(ep)))
-    }
-
-    fn transact_out(&self, ep: u8, data: &[u8], data1: bool) -> Handshake {
-        convert(self.with(|d| d.transact_out(ep, data, data1)))
-    }
+/// A USB device on a port, as a bus reaches it.
+pub trait Device: Send {
+    /// It pulls D+ up.
+    fn attached(&self) -> bool;
+    fn address(&self) -> u8;
+    /// The bus resets it.
+    fn reset(&self);
+    fn setup(&self, packet: [u8; 8]) -> Handshake;
+    fn transact_in(&self, ep: u8) -> Handshake;
+    fn transact_out(&self, ep: u8, data: &[u8], data1: bool) -> Handshake;
 }
 
-fn convert(h: RpHandshake) -> Handshake {
-    match h {
-        RpHandshake::Data(d, pid) => Handshake::Data(d, pid),
-        RpHandshake::Ack => Handshake::Ack,
-        RpHandshake::Nak => Handshake::Nak,
-        RpHandshake::Stall => Handshake::Stall,
-        RpHandshake::Timeout => Handshake::Timeout,
-    }
+/// The USB device of a chip whose emulator shares rp2040-rax's USB model.
+macro_rules! rp_port {
+    ($(#[$doc:meta])* $name:ident, $soc:ident) => {
+        $(#[$doc])*
+        pub struct $name(pub Arc<Mutex<$soc::devices::Peripherals>>);
+
+        impl $name {
+            fn with<T>(&self, f: impl FnOnce(&mut $soc::devices::usb::Device) -> T) -> T {
+                let mut p = self.0.lock().unwrap_or_else(|e| e.into_inner());
+                f(&mut p.usb.dev)
+            }
+
+            fn convert(h: $soc::devices::usb::Handshake) -> Handshake {
+                use $soc::devices::usb::Handshake as H;
+                match h {
+                    H::Data(d, pid) => Handshake::Data(d, pid),
+                    H::Ack => Handshake::Ack,
+                    H::Nak => Handshake::Nak,
+                    H::Stall => Handshake::Stall,
+                    H::Timeout => Handshake::Timeout,
+                }
+            }
+        }
+
+        impl Device for $name {
+            fn attached(&self) -> bool {
+                self.with(|d| d.pullup())
+            }
+
+            fn address(&self) -> u8 {
+                self.with(|d| d.address())
+            }
+
+            fn reset(&self) {
+                self.with(|d| d.bus_reset());
+            }
+
+            fn setup(&self, packet: [u8; 8]) -> Handshake {
+                self.with(|d| d.setup(packet));
+                Handshake::Ack
+            }
+
+            fn transact_in(&self, ep: u8) -> Handshake {
+                Self::convert(self.with(|d| d.transact_in(ep)))
+            }
+
+            fn transact_out(&self, ep: u8, data: &[u8], data1: bool) -> Handshake {
+                Self::convert(self.with(|d| d.transact_out(ep, data, data1)))
+            }
+        }
+    };
 }
 
-/// One RP2040 on the port, without a hub.
+rp_port!(
+    /// An RP2040's USB device (rp2040-rax), as a bus reaches it.
+    Rp2040Port,
+    rp2040_rax
+);
+rp_port!(
+    /// An RP2350's USB device (rp2350-rax), as a bus reaches it.
+    Rp2350Port,
+    rp2350_rax
+);
+
+/// One device on the port, without a hub.
 pub struct Direct {
-    pub device: Rp2040Port,
+    pub device: Box<dyn Device>,
     /// VBUS is on.
     pub vbus: Arc<AtomicBool>,
     pub plugs: Plugs,
@@ -153,7 +186,7 @@ impl Bus for Direct {
 
 #[derive(Default)]
 struct Port {
-    device: Option<Rp2040Port>,
+    device: Option<Box<dyn Device>>,
     power: bool,
     connected: bool,
     enabled: bool,
@@ -224,7 +257,7 @@ pub struct Hub {
 }
 
 impl Hub {
-    pub fn new(devices: Vec<Rp2040Port>, vbus: Arc<AtomicBool>, plugs: Plugs) -> Self {
+    pub fn new(devices: Vec<Box<dyn Device>>, vbus: Arc<AtomicBool>, plugs: Plugs) -> Self {
         assert!(devices.len() <= MAX_PORTS, "seven ports at most");
         Self {
             address: 0,
@@ -364,11 +397,11 @@ impl Hub {
     }
 
     /// The enabled port's device that has `address`.
-    fn device(&self, address: u8) -> Option<&Rp2040Port> {
+    fn device(&self, address: u8) -> Option<&dyn Device> {
         self.ports
             .iter()
             .filter(|p| p.enabled)
-            .filter_map(|p| p.device.as_ref())
+            .filter_map(|p| p.device.as_deref())
             .find(|d| d.address() == address)
     }
 }

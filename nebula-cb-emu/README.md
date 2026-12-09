@@ -47,7 +47,10 @@ It runs the control board firmware on an emulated NUCLEO-H743ZI2 and the hashboa
 to seven emulated emberOne/00 (`--boards`) on the ports of a full-speed USB hub (`--direct`: one
 board on the root port), CN13's VBUS switched by PD10 as the firmware expects (low: on). The hub
 and the boards' USB devices on it are `nebula-usb-hub`'s, which `nebula-cb-p4x-emu` puts on the
-CoreP4X's USB-C port too.
+CoreP4X's USB-C port too. With `--forgeaxe ELF`, Forge Axes too (`--forgeaxes N`, 1 by
+default, after the emberOne/00s, seven boards in all; `HB_ELF` may then be left out):
+`nebula-hb-forgeaxe-emu`'s, their RP2350 on rp2350-rax running `nebula-hb-forgeaxe`, starting
+their chain at their own supply and frequency, as every board does.
 
 The NUCLEO's Ethernet reaches a router on the host (DHCP, DNS, NAT; the host is 10.0.2.2), and a
 test Stratum V1 pool listens on 127.0.0.1:3333 (`--pool-port`, `--no-pool`): BIP 310 version

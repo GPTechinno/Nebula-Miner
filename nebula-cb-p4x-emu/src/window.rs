@@ -27,7 +27,9 @@ use nebula_hb_emberone_emu::gui::{
     button, text,
 };
 use nebula_hb_emberone_emu::pace::Pace;
+use nebula_hb_forgeaxe_emu::gui::board_card as forgeaxe_card;
 use nebula_test_pool::Stats;
+use nebula_usb_hub::hashboard::View;
 
 use crate::corep4x::{Traffic, UsbState};
 use crate::display::{DisplayState, SIDE as SCREEN_SIDE, Screen};
@@ -653,16 +655,20 @@ impl Application for App {
                 } else {
                     ("PLUG IN", true)
                 }];
-                let clicked = line.child().build(|ui: Ui<'_>| {
-                    board_card(
+                let title = format!("{} #{b}", port.name);
+                let clicked = line.child().build(|ui: Ui<'_>| match &port.board {
+                    View::EmberOne(view) => board_card(
                         ui,
                         self.picture.as_ref(),
-                        &format!("emberOne/00 #{b}"),
-                        &port.board,
+                        &title,
+                        view,
                         SIDE,
                         &[note],
                         &buttons,
-                    )
+                    ),
+                    View::ForgeAxe(view) => {
+                        forgeaxe_card(ui, &title, view, SIDE, &[note], &buttons)
+                    }
                 });
                 if clicked.is_some() {
                     plug = Some((b, !port.plugged));
@@ -733,11 +739,7 @@ impl Application for App {
 
 /// Opens the window with the miner of `o` running on `pool`, until it closes.
 pub fn run(o: Options, pool: Option<Arc<Mutex<Stats>>>) {
-    let rows = if o.hb.is_some() {
-        o.boards.div_ceil(PER_ROW)
-    } else {
-        0
-    };
+    let rows = (o.boards + o.forgeaxes).div_ceil(PER_ROW);
     *HANDOFF.lock().unwrap() = Some((o, pool));
     blit_desktop::run::<App>(Config {
         // the Nebula miner's emulators share their title: the flake's window

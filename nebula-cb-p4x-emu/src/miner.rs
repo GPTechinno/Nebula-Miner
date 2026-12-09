@@ -7,13 +7,13 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use nebula_hb_emberone_emu::{
-    emberone::EmberOne,
-    logs::Logs,
-    view::{BoardView, Viewer},
-};
+use nebula_hb_emberone_emu::logs::Logs;
 use nebula_test_pool::Stats;
-use nebula_usb_hub::{Bus, Direct, Hub, Plugs, Rp2040Port, plugs};
+use nebula_usb_hub::{
+    Bus, Device, Direct, Hub, Plugs,
+    hashboard::{Hashboard, View, Viewer},
+    plugs,
+};
 use rp2040_rax::rom_image;
 
 use crate::{Options, corep4x::CoreP4x};
@@ -41,7 +41,9 @@ pub struct Line {
 /// A hashboard as the window shows it.
 #[derive(Clone, Debug, Default)]
 pub struct PortView {
-    pub board: BoardView,
+    pub board: View,
+    /// Its design: `emberOne/00`, `Forge Axe`.
+    pub name: &'static str,
     pub plugged: bool,
     /// Its USB address, 0 before the control board gives it one.
     pub address: u8,
@@ -50,7 +52,7 @@ pub struct PortView {
 pub struct Miner {
     pub board: CoreP4x,
     /// The hashboards on the USB-C host port.
-    pub boards: Vec<EmberOne>,
+    pub boards: Vec<Hashboard>,
     hb_logs: Vec<Logs>,
     viewers: Vec<Viewer>,
     pool: Option<Arc<Mutex<Stats>>>,
@@ -74,21 +76,28 @@ impl Miner {
             let hb_elf = read(hb)?;
             let hb_rom = rom_image(&read(&o.hb_rom)?)?;
             for b in 0..o.boards {
-                let mut emberone =
-                    EmberOne::new(hb_rom.clone(), &hb_elf, 0xE661_3852_832A_4F00 + b as u64)?;
-                emberone.chip.set_fast(o.fast);
-                emberone.chain.easy_bits = o.easy_bits;
-                emberone.chain.hash_budget = o.budget;
-                emberone.chip.periph().usb.external_host = true;
-                boards.push(emberone);
+                let id = 0xE661_3852_832A_4F00 + b as u64;
+                boards.push(Hashboard::emberone(hb_rom.clone(), &hb_elf, id)?);
                 hb_logs.push(Logs::new(&hb_elf)?);
             }
         }
+        if let Some(fa) = &o.forgeaxe {
+            let fa_elf = read(fa)?;
+            for b in 0..o.forgeaxes {
+                boards.push(Hashboard::forgeaxe(
+                    &fa_elf,
+                    0xF0A6_E000_0000_0000 + b as u64,
+                )?);
+                hb_logs.push(Logs::new(&fa_elf)?);
+            }
+        }
+        for board in &mut boards {
+            board.set_fast(o.fast);
+            board.chain_mut().easy_bits = o.easy_bits;
+            board.chain_mut().hash_budget = o.budget;
+        }
         let plugs = plugs(boards.len());
-        let devices: Vec<Rp2040Port> = boards
-            .iter()
-            .map(|b| Rp2040Port(b.chip.periph_handle()))
-            .collect();
+        let devices: Vec<Box<dyn Device>> = boards.iter().map(Hashboard::port).collect();
         let vbus: Arc<AtomicBool> = board.usb_c_5v.clone();
         if o.direct {
             if let Some(device) = devices.into_iter().next() {
@@ -106,7 +115,7 @@ impl Miner {
         }
         Ok(Self {
             board,
-            viewers: boards.iter().map(|_| Viewer::default()).collect(),
+            viewers: boards.iter().map(Viewer::of).collect(),
             boards,
             hb_logs,
             pool,
@@ -135,14 +144,11 @@ impl Miner {
             if let Some(e) = board.run_for(SLICE_PS) {
                 return Err(format!("hashboard {b} stopped: {e:?}"));
             }
-            let bytes = logs
-                .rtt()
-                .map(|a| board.chip.rtt_read(a, 0))
-                .unwrap_or_default();
+            let bytes = logs.rtt().map(|a| board.rtt_read(a, 0)).unwrap_or_default();
             for l in logs.decode(&bytes) {
                 out.push(line(Source::Hb(b), format!("{t:>10.3} ms  [hb{b}] {l}")));
             }
-            for l in board.chip.periph().usb.take_notes() {
+            for l in board.usb_notes() {
                 out.push(line(Source::Hb(b), format!("{t:>10.3} ms  [hb{b}] {l}")));
             }
         }
@@ -169,8 +175,9 @@ impl Miner {
             .zip(self.plugs.iter())
             .map(|((board, viewer), plugged)| PortView {
                 board: viewer.view(board),
+                name: board.name(),
                 plugged: plugged.load(Ordering::Relaxed),
-                address: board.chip.periph().usb.dev.address(),
+                address: board.usb_address(),
             })
             .collect()
     }

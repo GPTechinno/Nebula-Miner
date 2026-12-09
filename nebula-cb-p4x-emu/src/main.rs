@@ -2,7 +2,8 @@
 //! esp32p4-rax running `nebula-cb-p4x`, its log out of UART0; the M5IOE1 and
 //! the PM1 on its internal I2C bus, the IP101GRI Ethernet PHY and a network
 //! to the host, the ST7102 panel on the MIPI DSI link, emberOne/00
-//! hashboards (rp2040-rax running `nebula-hb-emberone`) on a USB hub on its
+//! hashboards (rp2040-rax running `nebula-hb-emberone`) and Forge Axes
+//! (rp2350-rax running `nebula-hb-forgeaxe`, `--forgeaxe`) on a USB hub on its
 //! USB-C host port, a test Stratum V1 pool on the host.
 //!
 //! In a window by default: the CoreP4X drawn with its 480 × 480 screen
@@ -41,7 +42,11 @@ pub struct Options {
     cb: String,
     hb: Option<String>,
     hb_rom: String,
+    /// emberOne/00s, with `hb`.
     boards: usize,
+    /// The Forge Axe's firmware, and how many.
+    forgeaxe: Option<String>,
+    forgeaxes: usize,
     direct: bool,
     ms: u64,
     fast: bool,
@@ -65,7 +70,7 @@ fn usage() -> String {
     "usage: nebula-cb-p4x-emu [--rom FILE] [--hb-rom FILE] [--ms N] [--realtime] [--unmodelled] \
      [--boards N] [--direct] [--fast] [--easy-bits N] [--budget N] [--pool-port P | --no-pool] \
      [--pool-diff D] [--job-s S] [--quiet] [--trace-net] [--headless] [--screen-png FILE] \
-     [--unplug B@MS] [--plug B@MS] CB_ELF [HB_ELF]"
+     [--unplug B@MS] [--plug B@MS] [--forgeaxe ELF] [--forgeaxes N] CB_ELF [HB_ELF]"
         .into()
 }
 
@@ -92,6 +97,8 @@ fn options() -> Result<Options, String> {
         )
         .into(),
         boards: 1,
+        forgeaxe: None,
+        forgeaxes: 1,
         direct: false,
         ms: 60_000,
         fast: false,
@@ -119,6 +126,8 @@ fn options() -> Result<Options, String> {
             "--rom" => o.rom = value("--rom")?,
             "--hb-rom" => o.hb_rom = value("--hb-rom")?,
             "--boards" => o.boards = number(value("--boards")?)? as usize,
+            "--forgeaxe" => o.forgeaxe = Some(value("--forgeaxe")?),
+            "--forgeaxes" => o.forgeaxes = number(value("--forgeaxes")?)? as usize,
             "--direct" => o.direct = true,
             "--ms" => o.ms = number(value("--ms")?)?,
             "--fast" => o.fast = true,
@@ -151,10 +160,18 @@ fn options() -> Result<Options, String> {
     if elfs.next().is_some() {
         return Err(usage());
     }
-    if o.direct {
-        o.boards = 1;
+    if o.hb.is_none() {
+        o.boards = 0;
     }
-    if o.boards > MAX_BOARDS {
+    if o.forgeaxe.is_none() {
+        o.forgeaxes = 0;
+    }
+    if o.direct {
+        // the first board alone
+        o.forgeaxes = o.forgeaxes.min(usize::from(o.boards == 0));
+        o.boards = o.boards.min(1);
+    }
+    if o.boards + o.forgeaxes > MAX_BOARDS {
         return Err(format!(
             "{MAX_BOARDS} hashboards at most, the firmware's: the OTG's 8 host channels"
         ));
@@ -165,7 +182,11 @@ fn options() -> Result<Options, String> {
     if !o.plug_events.is_empty() && !o.headless {
         return Err("--unplug and --plug go with --headless: the window has buttons".into());
     }
-    if let Some(&(_, b, _)) = o.plug_events.iter().find(|(_, b, _)| *b >= o.boards) {
+    if let Some(&(_, b, _)) = o
+        .plug_events
+        .iter()
+        .find(|(_, b, _)| *b >= o.boards + o.forgeaxes)
+    {
         return Err(format!("--unplug, --plug: no hashboard {b}"));
     }
     o.plug_events.sort_by_key(|&(ms, _, _)| ms);
@@ -175,20 +196,26 @@ fn options() -> Result<Options, String> {
 /// What the run has on the USB-C host port, as the control board's log
 /// line at 0 ms.
 pub fn usb_c_line(o: &Options) -> String {
-    let what = match &o.hb {
-        None => "nothing (no HB_ELF)".to_string(),
-        Some(hb) => {
-            let easy = o
-                .easy_bits
-                .map(|bits| format!(", {bits} easy bits"))
-                .unwrap_or_default();
-            format!(
-                "{} emberOne/00 of {hb} {}{easy}, {} hashes a slice",
-                o.boards,
-                if o.direct { "alone" } else { "on a hub" },
-                o.budget
-            )
-        }
+    let mut boards = Vec::new();
+    if let Some(hb) = &o.hb {
+        boards.push(format!("{} emberOne/00 of {hb}", o.boards));
+    }
+    if let Some(fa) = &o.forgeaxe {
+        boards.push(format!("{} Forge Axe of {fa}", o.forgeaxes));
+    }
+    let what = if boards.is_empty() {
+        "nothing (no HB_ELF nor --forgeaxe)".to_string()
+    } else {
+        let easy = o
+            .easy_bits
+            .map(|bits| format!(", {bits} easy bits"))
+            .unwrap_or_default();
+        format!(
+            "{} {}{easy}, {} hashes a slice",
+            boards.join(" and "),
+            if o.direct { "alone" } else { "on a hub" },
+            o.budget
+        )
     };
     format!("{:>10.3} ms  [cb] emu: on the USB-C host port: {what}", 0.0)
 }
@@ -331,10 +358,13 @@ fn main() -> Result<(), String> {
         usb.naks
     );
     for (b, board) in miner.boards.iter().enumerate() {
-        let c = &board.chain;
+        let c = board.chain();
         println!(
-            "hashboard {b}: {} jobs taken by the chips, {} hashes, {} nonces found",
-            c.jobs_received, c.hashes, c.nonces_found
+            "hashboard {b}, {}: {} jobs taken by the chips, {} hashes, {} nonces found",
+            board.name(),
+            c.jobs_received,
+            c.hashes,
+            c.nonces_found
         );
     }
     if let Some(s) = miner.pool() {

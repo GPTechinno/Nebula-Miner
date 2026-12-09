@@ -3,7 +3,10 @@ name = "nebula-usb-hub"
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
-description = "What the control board emulators put on their USB host port: a full-speed hub with the hashboards' emulated RP2040s on its ports, or one RP2040 alone"
+description = "What the control board emulators put on their USB host port: a full-speed hub with the hashboards' emulated RP2040s or RP2350s on its ports, or one alone"
 
 [dependencies]
 rp2040-rax = { git = "https://github.com/GPTechinno/rp2040-rax", branch = "main" }
+rp2350-rax = { git = "https://github.com/GPTechinno/rp2350-rax", branch = "main" }
+nebula-hb-emberone-emu = { path = "../nebula-hb-emberone-emu" }
+nebula-hb-forgeaxe-emu = { path = "../nebula-hb-forgeaxe-emu" }

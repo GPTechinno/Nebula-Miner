@@ -7,13 +7,14 @@ its screen on the MIPI DSI link, up to three emberOne/00 hashboards (`nebula-hb-
 running `nebula-hb-emberone`) on a full-speed USB hub on its USB-C host port, and a test Stratum
 V1 pool on the host, in a window.
 
-![The CoreP4X emulated: its screen showing the dashboard with three hashboards hashing, the control board's state, the test pool, the three emberOne/00 on the hub, the logs](docs/window.png)
+![The CoreP4X emulated: its screen showing the dashboard with three hashboards hashing, the control board's state, the test pool, two emberOne/00 and a Forge Axe on the hub, the logs](docs/window.png)
 
 The CoreP4X drawn from the front (its aluminium frame, the black bezel, the 480 × 480 screen at
-its size) showing the dashboard the firmware draws, three boards hashing; the control board with
-its rails on, its Ethernet link up and its DHCP lease, a hub on its USB-C port, its display
-streaming; the test pool with its shares accepted; the three hashboards on the hub, each with its
-LED lit and its UNPLUG button; the logs.
+its size) showing the dashboard the firmware draws, three boards hashing, each named as it names
+itself; the control board with its rails on, its Ethernet link up and its DHCP lease, a hub on
+its USB-C port, its display streaming; the test pool with its shares accepted; the hashboards on
+the hub (two emberOne/00 and a Forge Axe, `--boards 2 --forgeaxe ELF`), each drawn as its own
+emulator draws it, with its UNPLUG button; the logs.
 
 ## Running
 
@@ -160,6 +161,11 @@ The firmware runs on the emulated ESP32-P4 at 400 MHz, its board around it:
   in turn with the control board by slices of 100 µs; `--fast` runs rax's fast loop on their
   RP2040s, `--easy-bits` and `--budget` (hashes per slice, 200 by default) go to their chips as
   in `nebula-hb-emberone-emu`;
+  with `--forgeaxe ELF`, Forge Axes too (`--forgeaxes N`, 1 by default), after the emberOne/00s:
+  `nebula-hb-forgeaxe-emu`'s, their RP2350 on rp2350-rax running `nebula-hb-forgeaxe`, their
+  four BM1370 starting at their own 1.15 V and 600 MHz (the control board gives no supply nor
+  frequency, and knows no board: a board names itself), a minute later for their frequency ramp;
+  the window draws each board as its own emulator does;
 - a test Stratum V1 pool on 127.0.0.1:3333 (`--pool-port`, `--no-pool`), `nebula-test-pool`, which
   `nebula-cb-emu` runs too: BIP 310 version rolling, a difficulty of 1e-5 (`--pool-diff`), a new
   block every 60 s (`--job-s`), each share checked against the header it rebuilds;
@@ -206,7 +212,8 @@ USB Serial/JTAG's log, which the firmware moves to UART0).
 - the hashboards: their firmware (`HB_ELF`, after the control board's ELF), `--hb-rom FILE` (the
   RP2040's boot ROM, `b2.elf`; by default `../../upstream/pico-bootrom-rp2040/release/b2.elf` from
   this crate), `--boards N` (1 by default, 3 at most), `--direct`, `--fast`, `--easy-bits N`,
-  `--budget N`, as `nebula-cb-emu` takes them; `--unplug B@MS` and `--plug B@MS` (with
+  `--budget N`, as `nebula-cb-emu` takes them; `--forgeaxe ELF` and `--forgeaxes N` (the boards
+  together 3 at most; without `HB_ELF`, Forge Axes alone); `--unplug B@MS` and `--plug B@MS` (with
   `--headless`, repeatable).
 
 ## Building

@@ -680,7 +680,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c54e03a951783e8b327515db3f2a2fd0e3bed362a96b066f341ce66ed49b4ead"
 dependencies = [
  "data-encoding",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -856,7 +856,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1588,6 +1588,7 @@ dependencies = [
  "blit-ui",
  "emu-net",
  "nebula-hb-emberone-emu",
+ "nebula-hb-forgeaxe-emu",
  "nebula-test-pool",
  "nebula-usb-hub",
  "rp2040-rax",
@@ -1609,6 +1610,21 @@ dependencies = [
  "nebula-host",
  "png",
  "rp2040-rax",
+ "sha2",
+]
+
+[[package]]
+name = "nebula-hb-forgeaxe-emu"
+version = "0.1.0"
+dependencies = [
+ "blit-desktop",
+ "blit-gui",
+ "blit-gui-widget",
+ "blit-ui",
+ "nebula-hb-emberone-emu",
+ "nebula-hicd",
+ "nebula-host",
+ "rp2350-rax",
  "sha2",
 ]
 
@@ -1645,7 +1661,10 @@ dependencies = [
 name = "nebula-usb-hub"
 version = "0.1.0"
 dependencies = [
+ "nebula-hb-emberone-emu",
+ "nebula-hb-forgeaxe-emu",
  "rp2040-rax",
+ "rp2350-rax",
 ]
 
 [[package]]
@@ -1676,7 +1695,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2337,6 +2356,56 @@ dependencies = [
 ]
 
 [[package]]
+name = "rax"
+version = "0.1.0"
+source = "git+https://github.com/Georges760/rax?rev=918646e2a01c5e78a28bffba1a316bf8b50b8247#918646e2a01c5e78a28bffba1a316bf8b50b8247"
+dependencies = [
+ "bitflags 2.13.2",
+ "clap",
+ "ctrlc",
+ "getrandom",
+ "goblin",
+ "libc",
+ "linux-loader",
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+ "toml",
+ "tracing",
+ "tracing-subscriber",
+ "uklad",
+ "vm-memory",
+ "zstd",
+]
+
+[[package]]
+name = "rax"
+version = "0.1.0"
+source = "git+https://github.com/Georges760/rax?rev=b7fdf494bef35db38313f8bcaf00686ce5b05325#b7fdf494bef35db38313f8bcaf00686ce5b05325"
+dependencies = [
+ "bitflags 2.13.2",
+ "clap",
+ "ctrlc",
+ "getrandom",
+ "goblin",
+ "libc",
+ "linux-loader",
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+ "toml",
+ "tracing",
+ "tracing-subscriber",
+ "uklad",
+ "vm-memory",
+ "zstd",
+]
+
+[[package]]
 name = "read-fonts"
 version = "0.41.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2415,10 +2484,19 @@ dependencies = [
 [[package]]
 name = "rp2040-rax"
 version = "0.1.0"
-source = "git+https://github.com/GPTechinno/rp2040-rax?branch=main#a790f8fddc63a5dfe0c37aef4d91619b9a54a116"
+source = "git+https://github.com/GPTechinno/rp2040-rax?branch=main#0cfc7aea5a97e11b567665b9d67c0791b81ed1a1"
 dependencies = [
  "goblin",
- "rax",
+ "rax 0.1.0 (git+https://github.com/Georges760/rax?rev=b7fdf494bef35db38313f8bcaf00686ce5b05325)",
+]
+
+[[package]]
+name = "rp2350-rax"
+version = "0.1.0"
+source = "git+https://github.com/GPTechinno/rp2350-rax?branch=main#e6c85c7bae2ea492a644ad5ecd97dab3f68e90f0"
+dependencies = [
+ "goblin",
+ "rax 0.1.0 (git+https://github.com/Georges760/rax?rev=918646e2a01c5e78a28bffba1a316bf8b50b8247)",
 ]
 
 [[package]]
@@ -2453,7 +2531,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2783,7 +2861,7 @@ version = "0.1.0"
 source = "git+https://github.com/GPTechinno/stm32h7-rax?branch=main#160a5b7bd79faad9ba070103ad5ea759da6b0cbe"
 dependencies = [
  "goblin",
- "rax",
+ "rax 0.1.0 (git+https://github.com/Georges760/rax?branch=feat%2Fcortex-m-blocks)",
 ]
 
 [[package]]
@@ -3392,7 +3470,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]

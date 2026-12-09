@@ -1,7 +1,8 @@
 //! The Nebula miner emulated: the control board (a NUCLEO-H743ZI2 on
 //! stm32h7-rax running `nebula-cb`), emberOne/00 hashboards (rp2040-rax
-//! running `nebula-hb-emberone`) on a USB hub on its OTG FS port, a network
-//! to the host, and a test Stratum V1 pool on the host.
+//! running `nebula-hb-emberone`) and Forge Axes (rp2350-rax running
+//! `nebula-hb-forgeaxe`, `--forgeaxe`) on a USB hub on its OTG FS port, a
+//! network to the host, and a test Stratum V1 pool on the host.
 //!
 //! In a window by default: the NUCLEO and its LEDs, the hub's boards rendered
 //! with their LEDs lit, plugged in and out at will, the pool, the logs;
@@ -28,8 +29,12 @@ use crate::miner::{Miner, PS_PER_MS, SLICE_PS, Source};
 pub struct Options {
     rom: String,
     cb: String,
-    hb: String,
+    hb: Option<String>,
+    /// emberOne/00s, with `hb`.
     boards: usize,
+    /// The Forge Axe's firmware, and how many.
+    forgeaxe: Option<String>,
+    forgeaxes: usize,
     direct: bool,
     ms: u64,
     fast: bool,
@@ -46,7 +51,7 @@ pub struct Options {
 fn usage() -> String {
     "usage: nebula-cb-emu [--rom FILE] [--boards N] [--direct] [--ms N] [--fast] [--easy-bits N] \
      [--budget N] [--pool-port P | --no-pool] [--pool-diff D] [--job-s S] [--quiet] [--trace-net] \
-     [--headless] CB_ELF HB_ELF"
+     [--headless] [--forgeaxe ELF] [--forgeaxes N] CB_ELF [HB_ELF]"
         .into()
 }
 
@@ -58,8 +63,10 @@ fn options() -> Result<Options, String> {
         )
         .into(),
         cb: String::new(),
-        hb: String::new(),
+        hb: None,
         boards: 2,
+        forgeaxe: None,
+        forgeaxes: 1,
         direct: false,
         ms: 60_000,
         fast: false,
@@ -82,6 +89,8 @@ fn options() -> Result<Options, String> {
         match a.as_str() {
             "--rom" => o.rom = value("--rom")?,
             "--boards" => o.boards = number(value("--boards")?)? as usize,
+            "--forgeaxe" => o.forgeaxe = Some(value("--forgeaxe")?),
+            "--forgeaxes" => o.forgeaxes = number(value("--forgeaxes")?)? as usize,
             "--direct" => o.direct = true,
             "--ms" => o.ms = number(value("--ms")?)?,
             "--fast" => o.fast = true,
@@ -97,16 +106,28 @@ fn options() -> Result<Options, String> {
             "--trace-net" => o.trace_net = true,
             "--headless" => o.headless = true,
             "-h" | "--help" => return Err(usage()),
+            path if path.starts_with("--") => return Err(usage()),
             path => elfs.push(path.to_string()),
         }
     }
-    let [cb, hb] = <[String; 2]>::try_from(elfs).map_err(|_| usage())?;
-    o.cb = cb;
-    o.hb = hb;
-    if o.direct {
-        o.boards = 1;
+    let mut elfs = elfs.into_iter();
+    o.cb = elfs.next().ok_or_else(usage)?;
+    o.hb = elfs.next();
+    if elfs.next().is_some() {
+        return Err(usage());
     }
-    if o.boards > 7 {
+    if o.hb.is_none() {
+        o.boards = 0;
+    }
+    if o.forgeaxe.is_none() {
+        o.forgeaxes = 0;
+    }
+    if o.direct {
+        // the first board alone
+        o.forgeaxes = o.forgeaxes.min(usize::from(o.boards == 0));
+        o.boards = o.boards.min(1);
+    }
+    if o.boards + o.forgeaxes > 7 {
         return Err("seven hashboards at most, the hub's ports".into());
     }
     Ok(o)
@@ -161,10 +182,13 @@ fn main() -> Result<(), String> {
         100.0 * machine.asleep as f64 / machine.now().max(1) as f64
     );
     for (b, board) in miner.boards.iter().enumerate() {
-        let c = &board.chain;
+        let c = board.chain();
         println!(
-            "hashboard {b}: {} jobs taken by the chips, {} hashes, {} nonces found",
-            c.jobs_received, c.hashes, c.nonces_found
+            "hashboard {b}, {}: {} jobs taken by the chips, {} hashes, {} nonces found",
+            board.name(),
+            c.jobs_received,
+            c.hashes,
+            c.nonces_found
         );
     }
     if let Some(s) = miner.pool() {

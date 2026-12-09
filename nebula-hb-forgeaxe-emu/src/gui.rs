@@ -192,7 +192,11 @@ fn drawing(ui: Ui<'_>, view: &BoardView, side: f32) {
         label(
             &mut box_,
             (x, y + fan + 2.0, fan + 0.04 * s, size * 1.4),
-            &format!("{rpm:.0} rpm"),
+            &if s < 300.0 {
+                format!("{rpm:.0}")
+            } else {
+                format!("{rpm:.0} rpm")
+            },
             size * 0.85,
             MUTED,
         );

@@ -6,19 +6,18 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use nebula_hb_emberone_emu::{
-    emberone::EmberOne,
-    logs::Logs,
-    view::{BoardView, Viewer},
-};
+use nebula_hb_emberone_emu::logs::Logs;
 use nebula_test_pool::Stats;
-use nebula_usb_hub::Bus;
+use nebula_usb_hub::{
+    Bus, Device,
+    hashboard::{Hashboard, View, Viewer},
+};
 use rp2040_rax::rom_image;
 use stm32h7_rax::devices::otg::UsbBus;
 
 use crate::{
     Options,
-    hub::{Direct, Hub, OnOtg, Plugs, Rp2040Port, plugs},
+    hub::{Direct, Hub, OnOtg, Plugs, plugs},
     nucleo::Nucleo,
 };
 
@@ -45,7 +44,9 @@ pub struct Line {
 /// A hashboard as the window shows it.
 #[derive(Clone, Debug, Default)]
 pub struct PortView {
-    pub board: BoardView,
+    pub board: View,
+    /// Its design: `emberOne/00`, `Forge Axe`.
+    pub name: &'static str,
     pub plugged: bool,
     /// Its USB address, 0 before the control board gives it one.
     pub address: u8,
@@ -53,7 +54,7 @@ pub struct PortView {
 
 pub struct Miner {
     pub nucleo: Nucleo,
-    pub boards: Vec<EmberOne>,
+    pub boards: Vec<Hashboard>,
     hb_logs: Vec<Logs>,
     viewers: Vec<Viewer>,
     pool: Option<Arc<Mutex<Stats>>>,
@@ -68,25 +69,32 @@ impl Miner {
     pub fn new(o: &Options, pool: Option<Arc<Mutex<Stats>>>) -> Result<Self, String> {
         let read = |path: &str| std::fs::read(path).map_err(|e| format!("{path}: {e}"));
         let cb_elf = read(&o.cb)?;
-        let hb_elf = read(&o.hb)?;
-        let rom = rom_image(&read(&o.rom)?)?;
         let mut boards = Vec::new();
         let mut hb_logs = Vec::new();
-        for b in 0..o.boards {
-            let mut board = EmberOne::new(rom.clone(), &hb_elf, 0xE661_3852_832A_4F00 + b as u64)?;
-            board.chip.set_fast(o.fast);
-            board.chain.easy_bits = o.easy_bits;
-            board.chain.hash_budget = o.budget;
-            board.chip.periph().usb.external_host = true;
-            boards.push(board);
-            hb_logs.push(Logs::new(&hb_elf)?);
+        if let Some(hb) = &o.hb {
+            let hb_elf = read(hb)?;
+            let rom = rom_image(&read(&o.rom)?)?;
+            for b in 0..o.boards {
+                let id = 0xE661_3852_832A_4F00 + b as u64;
+                boards.push(Hashboard::emberone(rom.clone(), &hb_elf, id)?);
+                hb_logs.push(Logs::new(&hb_elf)?);
+            }
+        }
+        if let Some(fa) = &o.forgeaxe {
+            let fa_elf = read(fa)?;
+            for b in 0..o.forgeaxes {
+                boards.push(Hashboard::forgeaxe(&fa_elf, 0xF0A6_E000_0000_0000 + b as u64)?);
+                hb_logs.push(Logs::new(&fa_elf)?);
+            }
+        }
+        for board in &mut boards {
+            board.set_fast(o.fast);
+            board.chain_mut().easy_bits = o.easy_bits;
+            board.chain_mut().hash_budget = o.budget;
         }
         let vbus = Arc::new(AtomicBool::new(false));
-        let plugs = plugs(o.boards);
-        let devices: Vec<Rp2040Port> = boards
-            .iter()
-            .map(|b| Rp2040Port(b.chip.periph_handle()))
-            .collect();
+        let plugs = plugs(boards.len());
+        let devices: Vec<Box<dyn Device>> = boards.iter().map(Hashboard::port).collect();
         let mut notes = None;
         let bus: Box<dyn Bus> = if o.direct {
             let device = devices.into_iter().next().ok_or("--direct needs a board")?;
@@ -107,7 +115,7 @@ impl Miner {
         nucleo.trace_net = o.trace_net;
         Ok(Self {
             nucleo,
-            viewers: boards.iter().map(|_| Viewer::default()).collect(),
+            viewers: boards.iter().map(Viewer::of).collect(),
             boards,
             hb_logs,
             pool,
@@ -154,12 +162,12 @@ impl Miner {
             }
             let bytes = logs
                 .rtt()
-                .map(|a| board.chip.rtt_read(a, 0))
+                .map(|a| board.rtt_read(a, 0))
                 .unwrap_or_default();
             for l in logs.decode(&bytes) {
                 out.push(line(Source::Hb(b), format!("{t:>10.3} ms  [hb{b}] {l}")));
             }
-            for l in board.chip.periph().usb.take_notes() {
+            for l in board.usb_notes() {
                 out.push(line(Source::Hb(b), format!("{t:>10.3} ms  [hb{b}] {l}")));
             }
         }
@@ -186,8 +194,9 @@ impl Miner {
             .zip(self.plugs.iter())
             .map(|((board, viewer), plugged)| PortView {
                 board: viewer.view(board),
+                name: board.name(),
                 plugged: plugged.load(Ordering::Relaxed),
-                address: board.chip.periph().usb.dev.address(),
+                address: board.usb_address(),
             })
             .collect()
     }

@@ -3,12 +3,13 @@ name = "nebula-cb-emu"
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
-description = "The Nebula miner emulated, in a window: a NUCLEO-H743ZI2 on stm32h7-rax running nebula-cb, emberOne/00 hashboards behind a USB hub, a network to a pool"
+description = "The Nebula miner emulated, in a window: a NUCLEO-H743ZI2 on stm32h7-rax running nebula-cb, emberOne/00 and Forge Axe hashboards behind a USB hub, a network to a pool"
 
 [dependencies]
 # the network around the board: a router with DHCP, DNS and NAT to the host's sockets
 emu-net = { git = "https://github.com/GPTechinno/emu-net", branch = "main" }
 nebula-hb-emberone-emu = { path = "../nebula-hb-emberone-emu" }
+nebula-hb-forgeaxe-emu = { path = "../nebula-hb-forgeaxe-emu" }
 nebula-test-pool = { path = "../nebula-test-pool" }
 # the hub and the hashboards on the OTG FS port, shared with nebula-cb-p4x-emu
 nebula-usb-hub = { path = "../nebula-usb-hub" }

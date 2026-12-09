@@ -1,11 +1,11 @@
 //! What the NUCLEO's USB port reaches: `nebula-usb-hub`'s full-speed hub and
-//! the hashboards' RP2040s on its ports, or one RP2040 alone, on the OTG
-//! FS's root port.
+//! the hashboards' chips (RP2040s, RP2350s) on its ports, or one alone, on
+//! the OTG FS's root port.
 
 use nebula_usb_hub::{Bus, Handshake as HubHandshake};
 use stm32h7_rax::devices::otg::{Handshake, UsbBus};
 
-pub use nebula_usb_hub::{Direct, Hub, Plugs, Rp2040Port, plugs};
+pub use nebula_usb_hub::{Direct, Hub, Plugs, plugs};
 
 /// A hub's bus, or a board's, on the OTG FS's root port.
 pub struct OnOtg(pub Box<dyn Bus>);
