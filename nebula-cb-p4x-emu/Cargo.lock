@@ -1634,6 +1634,7 @@ dependencies = [
  "nebula-hb-emberone-emu",
  "nebula-hicd",
  "nebula-host",
+ "rp2040-rax",
  "rp2350-rax",
  "sha2",
 ]

@@ -2,7 +2,8 @@
 //! temperature sensors (two TMP102 and a TMP464), the fan controller (an
 //! EMC2302), the supervisor (an SLG46826) and the boards' EEPROMs.
 //!
-//! [`Shared`] puts one on the RP2350's bus while the board reads and sets it.
+//! [`Shared`] puts one on the RP2350's bus, or an RP2040's, while the board
+//! reads and sets it.
 
 use std::{
     collections::BTreeMap,
@@ -31,6 +32,22 @@ impl<T> Shared<T> {
 }
 
 impl<T: I2cDevice> I2cDevice for Shared<T> {
+    fn start(&mut self, read: bool) -> bool {
+        self.lock().start(read)
+    }
+    fn write(&mut self, byte: u8) -> bool {
+        self.lock().write(byte)
+    }
+    fn read(&mut self, ack: bool) -> u8 {
+        self.lock().read(ack)
+    }
+    fn stop(&mut self) {
+        self.lock().stop()
+    }
+}
+
+/// The same device on an RP2040's bus.
+impl<T: I2cDevice> rp2040_rax::devices::i2c::I2cDevice for Shared<T> {
     fn start(&mut self, read: bool) -> bool {
         self.lock().start(read)
     }
@@ -165,6 +182,12 @@ impl Default for Tps53647 {
 }
 
 impl Tps53647 {
+    /// The value command `cmd` holds before any write, as the board's
+    /// regulator was programmed.
+    pub fn preset(&mut self, cmd: u8, value: &[u8]) {
+        self.store.insert(cmd, value.to_vec());
+    }
+
     fn byte(&self, cmd: u8) -> u8 {
         self.store
             .get(&cmd)
@@ -464,7 +487,8 @@ const EMC_TACH_FACTOR: f64 = 3_932_160.0;
 const EMC_STALLED: u16 = 0x1fff;
 
 /// The EMC2302 in direct setting mode: each fan's drive as written, its
-/// tach count from the fan's speed.
+/// tach count from the fan's speed. With its product ID set to 0x37, the
+/// one-fan EMC2301.
 pub struct Emc2302 {
     pointer: Pointer,
     regs: BTreeMap<u8, u8>,
@@ -473,6 +497,7 @@ pub struct Emc2302 {
     pub written: bool,
     /// Each fan's speed, RPM.
     pub rpm: [f64; 2],
+    pub product_id: u8,
 }
 
 impl Default for Emc2302 {
@@ -487,6 +512,7 @@ impl Default for Emc2302 {
             regs,
             written: false,
             rpm: [0.0; 2],
+            product_id: 0x36,
         }
     }
 }
@@ -512,7 +538,7 @@ impl Emc2302 {
 
     fn value(&self, reg: u8) -> u8 {
         match reg {
-            EMC_PRODUCT_ID => 0x36,
+            EMC_PRODUCT_ID => self.product_id,
             EMC_MANUFACTURER_ID => 0x5d,
             EMC_REVISION => 0x80,
             r if r == EMC_FAN1_TACH || r == EMC_FAN1_TACH + EMC_FAN2_OFFSET => {

@@ -1,0 +1,79 @@
+# nebula-hb-hashhammer-emu
+
+The HashHammer 4x70 v2 emulated as a Nebula hashboard, an RP2040 in its 40-pin module's place: the
+RP2040 on [rp2040-rax](https://github.com/GPTechinno/rp2040-rax), booted by its boot ROM, running
+the hashboard firmware (`nebula-hb-hashhammer`) unmodified; the board's four BM1370 in parallel, its
+TPS53647 regulator, its bus switches and token ring, its TCA9535 expander, its ADS1115 on the dies'
+diodes, its TMP1075, its EMC2301 and fan; each board driven as the control board drives it, a
+`nebula-host` session over the RP2040's USB: its chain started, jobs sent, every share it finds
+checked.
+
+![An emulated HashHammer hashing](docs/window.png)
+
+A board hashing: drawn (from its schematic), its four chips coloured by their dies' temperature,
+the RP2040 module and its LED, the board's LEDs, the regulator's stages, the fan's speed; what it
+measures and does, what the control board's side of it saw, a button for its 12 V; the emulation's
+pace, its buttons, the logs.
+
+## Running
+
+In the flake's shell of the repository's root (`nix develop`, or direnv):
+
+```sh
+just emu hashhammer --fast --easy-bits 14
+```
+
+which builds the hashboard firmware, then runs
+
+```sh
+cargo run --release -- --rom ../../upstream/pico-bootrom-rp2040/release/b2.elf --fast --easy-bits 14 \
+    ../nebula-hb-hashhammer/target/thumbv6m-none-eabi/release/nebula-hb-hashhammer
+```
+
+(the RP2040's boot ROM, `b2.elf` of Raspberry Pi's `pico-bootrom-rp2040` release, is not in the
+repository). PAUSE, REAL TIME (off by default: the boards run as fast as they can) and RESTART are
+in the window, and a 12 V button on each board; `--boards N` runs several; `--headless` prints the
+logs and a summary instead, for `--ms` of virtual time, `--supply-off MS` and `--supply-on MS`
+switching every board's 12 V.
+
+## What it does
+
+- **Module connector**: the RP2040 powered by its USB, the board's 3.3 V on the I2C lines' pull-ups
+  while its 12 V is on. SEL (GPIO12) hands the board's bus to the module and lets SR_CLK (GPIO13)
+  clock SR_DAT (GPIO14) into the board-select flip-flop; the board's I2C devices answer while both
+  hold. The emulation runs in 25 µs slices while the module selects the board, so the switches
+  follow the token as the firmware clocks it.
+- **Chain**: four BM1370, the emberOne emulator's chain model, behind the level shifter that VLS_OE
+  (GPIO11) enables with the chips' I/O supplies on, their reset on GPIO10; 115 200 baud, then
+  520 833 after the firmware's `change_baudrate()`. The frequency ramp to 600 MHz takes about 55 s
+  of virtual time.
+- **Expander**: the TCA9535 at 0x20, its pins as the v2 schematic has them: the I/O supplies (P15),
+  the regulator's enable (P16, pulled down), its VR_RDY (P17), the alerts (idle high), the four LEDs
+  lit low, the diode multiplexer (P10 to P13).
+- **Supply**: the Forge Axe emulator's TPS53647 model at 0x71, VR12.0, IMAX 120 A and three phases
+  as programmed; its output on with its enable and capped at VOUT_MAX.
+- **Dies**: the ADS1115 at 0x4B converts the voltage of the diode the multiplexer selects, on 2.5 mA,
+  once the chip routes it out (register 0x54 = 2): a diode with its own offset, the silicon's band
+  gap at 1.205 V and its curvature, so that the firmware's references and slope meet a diode that
+  is not quite the one they assume; with none selected the current source's node sits at 2.4 V.
+- **Sensors and fan**: the TMP1075 at 0x4A, by the module, seeing 85 % of the board's rise over the
+  ambient; the Forge Axe emulator's EMC2302 model as an EMC2301 (product 0x37) at 0x2F and one fan
+  (5000 RPM at full, stalled below 10 %, full speed 4 s after power-up without a write).
+- **Heat**: the chips' power (18.4 W each at 600 MHz and 1.15 V) heats the board, the dies and the
+  regulator toward a steady temperature that the fan's airflow lowers; the firmware's fan loop
+  holds the hottest die near 55 °C.
+- **12 V**: off, every part of the board loses its state, the I2C lines fall and the chain stops;
+  back on, the firmware connects to the board again and the control board's next start runs.
+
+The emulated chips hash on the host, a few thousand hashes per millisecond of virtual time
+(`--budget`): at a ticket of 256 a nonce takes hours, so `--easy-bits N` has them report the hashes
+with N leading zero bits instead, which real chips would not. `--trace-uart` logs the chain's
+serial line, `--fast` runs rax's fast loop (the same run, faster).
+
+One board, headless, `--fast --easy-bits 14`: 260 s of virtual time in 40 s, the 12 V cut at 120 s
+and back at 130 s, 16 146 shares, every one valid and spread over the four chips; the firmware's
+dies 1.5 to 2.5 °C above the emulated ones.
+
+## License
+
+GPL-3.0-or-later, as the repository.

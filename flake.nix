@@ -60,7 +60,7 @@
             # no app id), added at each shell's start, kept until Hyprland reloads its config.
             shellHook = ''
               if [ -n "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && command -v hyprctl >/dev/null; then
-                rule='match:title ^(Nebula miner emulator|emberOne/00 emulator|Forge Axe emulator)$'
+                rule='match:title ^(Nebula miner emulator|emberOne/00 emulator|Forge Axe emulator|HashHammer emulator)$'
                 for effect in "float on" "center on"; do
                   hyprctl keyword windowrule "$effect, $rule" >/dev/null || true
                 done

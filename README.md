@@ -10,10 +10,12 @@ endpoints per board, compatible with poststation).
 | `nebula-hicd` | The interface: endpoints (`nebula/info`, `nebula/chain/start`, `nebula/chain/stop`, `nebula/status`), topics (`nebula/job` to the board, `nebula/share` from it) and their types |
 | `nebula-hb-emberone` | The hashboard firmware, for the [emberOne/00](https://github.com/256-Foundation/emberone00-pcb)'s RP2040 (embassy-rp): its chain of twelve BM1362 through bm13xx-rs, its TPS546D24A over PMBus, its TMP1075 and TMP451, its LED |
 | `nebula-hb-forgeaxe` | The hashboard firmware for the Braiins Forge Axe's RP2350B (embassy-rp), on its own USB port: its four BM1370 in parallel through bm13xx-rs, its three-phase TPS53647 over PMBus, its TMP102s and TMP464 (the four dies), its two fans on an EMC2302, the SLG46826 supervisor's heartbeat, its LED ring and status LEDs; the boards' EEPROMs logged |
+| `nebula-hb-hashhammer` | The hashboard firmware for the HashHammer 4x70 v2, an RP2040 (a Pico) in place of its 40-pin Linux module, on its own USB port: its four BM1370 in parallel through bm13xx-rs, its three-phase TPS53647 over PMBus, the board's bus and token ring, its I/O expander (supplies, LEDs, the dies' diode multiplexer), the dies' diodes on its ADS1115, its TMP1075, its fan on an EMC2301 |
 | `nebula-host` | The control board's side, `no_std` and without I/O: the frames, a `Session` per hashboard (info, chain start, jobs, status), the shares' header, hash and difficulty |
 | `nebula-cb` | The control board firmware, for a NUCLEO-H743ZI2 (embassy `main` for its USB host, which ends an OUT transfer of whole packets with a zero-length packet and gives the H7 its 16 host channels since embassy-rs/embassy#7718 and #7726): up to seven hashboards on the OTG FS port (CN13), alone or behind a hub; a Stratum V1 pool (`stratum-v1`) over Ethernet; each board gets its own extranonce2, its nonces that meet the pool's difficulty are submitted |
 | `nebula-hb-emberone-emu` | The emberOne/00 on `rp2040-rax`: the RP2040 running the hashboard firmware, its chain of BM1362, regulator, sensors and LED; `nebula-hb-emberone-emu` runs boards against `nebula-host` sessions and checks every share, in a window |
 | `nebula-hb-forgeaxe-emu` | The Braiins Forge Axe on `rp2350-rax`: the RP2350B running its hashboard firmware, its four BM1370, regulator, supervisor, sensors, fans and lights; boards run against `nebula-host` sessions, every share checked, in a window |
+| `nebula-hb-hashhammer-emu` | The HashHammer 4x70 v2 on `rp2040-rax`: the RP2040 in its module's place running its hashboard firmware, its four BM1370, regulator, expander, sensors and fan, its 12 V switchable; boards run against `nebula-host` sessions, every share checked, in a window |
 | `nebula-cb-emu` | The whole miner emulated, in a window: the NUCLEO-H743ZI2 on `stm32h7-rax` running `nebula-cb` (its OTG FS host, its Ethernet through a router to the host), emberOne/00 boards of `nebula-hb-emberone-emu` on a USB hub on its port, and a test Stratum V1 pool on the host that checks every share |
 | `nebula-cb-p4x` | The control board firmware for an M5Stack CoreP4X (ESP32-P4, esp-hal 1.3): up to three hashboards on its USB-C host port (the full-speed OTG), alone or behind a hub; the pool over Ethernet; a dashboard on its 480 × 480 screen |
 | `nebula-cb-p4x-emu` | The miner on the CoreP4X emulated, in a window: the ESP32-P4 on `esp32p4-rax` running `nebula-cb-p4x` (its I2C devices, its Ethernet through a router to the host, its screen, its USB-C host port), emberOne/00 boards of `nebula-hb-emberone-emu` on a USB hub on that port, and the test pool |
@@ -34,6 +36,7 @@ libraries they open and the DejaVu fonts they embed at build time (`NEBULA_EMU_F
 ```sh
 cd nebula-hb-emberone && cargo build --release    # then: cargo run --release (picotool, USB boot)
 cd nebula-hb-forgeaxe && cargo build --release    # the same, the RP2350 in its USB boot loader
+cd nebula-hb-hashhammer && cargo build --release  # the same, on a Pico
 cd nebula-cb && POOL_USER=<address>.<worker> cargo build --release    # cargo run: probe-rs
 ```
 
@@ -52,6 +55,9 @@ switch), and its data lines SB21 and SB22.
 - [`nebula-hb-forgeaxe-emu`](nebula-hb-forgeaxe-emu): Forge Axe hashboards on `rp2350-rax` running their
   hashboard firmware, each driven as the control board drives it, every share checked
   (`just emu forgeaxe`).
+- [`nebula-hb-hashhammer-emu`](nebula-hb-hashhammer-emu): HashHammer 4x70 v2 hashboards, an RP2040
+  on `rp2040-rax` in each one's module place running their hashboard firmware, each driven as the
+  control board drives it, every share checked (`just emu hashhammer`).
 - [`nebula-cb-emu`](nebula-cb-emu): the whole miner, the NUCLEO-H743ZI2 on `stm32h7-rax` running
   the control board firmware, up to seven of those hashboards on a USB hub, a router to the host
   and a test Stratum V1 pool.

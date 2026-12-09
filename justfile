@@ -13,6 +13,8 @@ run:
 # (`--headless --ms 5000`, `--boards 3`).
 # `forgeaxe`: Forge Axe hashboards running nebula-hb-forgeaxe on the RP2350, each driven as a
 # control board drives it, every share checked (`--boards 2`, `--easy-bits 16`, `--headless`).
+# `hashhammer`: HashHammer 4x70 v2 hashboards running nebula-hb-hashhammer on an RP2040 in their
+# module's place, booted by the RP2040's boot ROM, the same (`--supply-off MS --supply-on MS`).
 # Runs an emulator in its window, its firmware built first: `just emu cb-p4x`
 emu target *args:
     #!/usr/bin/env bash
@@ -32,8 +34,14 @@ emu target *args:
             cargo run --release -- {{ args }} \
                 ../nebula-hb-forgeaxe/target/thumbv8m.main-none-eabihf/release/nebula-hb-forgeaxe
             ;;
+        hashhammer)
+            (cd nebula-hb-hashhammer && cargo build --release)
+            cd nebula-hb-hashhammer-emu
+            cargo run --release -- --rom ../../upstream/pico-bootrom-rp2040/release/b2.elf {{ args }} \
+                ../nebula-hb-hashhammer/target/thumbv6m-none-eabi/release/nebula-hb-hashhammer
+            ;;
         *)
-            echo "unknown emulator {{ target }}: cb-p4x, forgeaxe" >&2
+            echo "unknown emulator {{ target }}: cb-p4x, forgeaxe, hashhammer" >&2
             exit 1
             ;;
     esac

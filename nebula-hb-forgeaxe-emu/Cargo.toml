@@ -9,6 +9,7 @@ description = "The Braiins Forge Axe on rp2350-rax: its RP2350 running nebula-hb
 nebula-hb-emberone-emu = { path = "../nebula-hb-emberone-emu" }
 nebula-hicd = { path = "../nebula-hicd" }
 nebula-host = { path = "../nebula-host" }
+rp2040-rax = { git = "https://github.com/GPTechinno/rp2040-rax", branch = "main" }
 rp2350-rax = { git = "https://github.com/GPTechinno/rp2350-rax", branch = "main" }
 sha2 = "0.10"
 blit-ui = "0.1"
