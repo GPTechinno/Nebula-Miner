@@ -8,7 +8,7 @@
 use core::convert::Infallible;
 
 use bm13xx_asic::Asic as _;
-use bm13xx_chain::{Chain, Error};
+use bm13xx_chain::{Chain, Error, Sensor, SensorRead};
 use bm13xx_protocol::response::ResponseType;
 use bm1370::{BM1370, BoardConfig};
 use embassy_futures::select::{Either, Either3, select, select3};
@@ -375,6 +375,7 @@ async fn run(hw: &mut Hw, config: ChainConfig, sender: &Sender<AppTx>) -> Option
     let mut seq = 0u32;
     let mut next_telemetry = Instant::now() + TELEMETRY_PERIOD;
     let mut die_chip = 0;
+    let mut die_read: Option<SensorRead> = None;
     let mut next_die_read = Instant::now() + DIE_PERIOD;
     loop {
         match select3(COMMANDS.receive(), JOBS.receive(), Timer::after(POLL)).await {
@@ -445,13 +446,21 @@ async fn run(hw: &mut Hw, config: ChainConfig, sender: &Sender<AppTx>) -> Option
                 return None;
             }
         }
-        if Instant::now() >= next_die_read {
-            match chain.read_die_temp(die_chip).await {
-                Ok(t) => status::set_die(die_chip, die(die_chip, t)),
+        // one step of the die reading under way between the jobs and the nonces
+        if let Some(read) = die_read.as_mut() {
+            match chain.sensor_step(read).await {
+                Ok(Some(t)) => {
+                    let chip = read.asic_index();
+                    status::set_die(chip, die(chip, t));
+                    die_read = None;
+                    next_die_read = Instant::now() + DIE_PERIOD;
+                }
+                Ok(None) => {}
                 Err(_) => return None,
             }
+        } else if Instant::now() >= next_die_read {
+            die_read = Some(SensorRead::new(die_chip, Sensor::DieTemp));
             die_chip = (die_chip + 1) % asic_cnt.min(ASIC_CNT);
-            next_die_read = Instant::now() + DIE_PERIOD;
         }
     }
 }

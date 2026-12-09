@@ -7,7 +7,7 @@ license = "GPL-3.0-or-later"
 [dependencies]
 bm1370 = { version = "0.5", features = ["defmt"] }
 bm13xx-asic = { version = "0.5", features = ["defmt"] }
-bm13xx-chain = { version = "0.5", features = ["defmt"] }
+bm13xx-chain = { version = "0.5.1", features = ["defmt"] }
 bm13xx-protocol = { version = "0.5", features = ["defmt"] }
 cortex-m = { version = "0.7.7", features = ["inline-asm"] }
 cortex-m-rt = "0.7.7"

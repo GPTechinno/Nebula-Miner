@@ -151,9 +151,9 @@ dependencies = [
 
 [[package]]
 name = "bm13xx-chain"
-version = "0.5.0"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "327ff3d0e687439513195b1365932bc6bd535c21eb201d67cfeedabd9f8a02c4"
+checksum = "047b5a978e7f6cd13faa463c56ff3745fc03b11b66a4fe929f91853e153dc498"
 dependencies = [
  "bm13xx-asic",
  "bm13xx-protocol",

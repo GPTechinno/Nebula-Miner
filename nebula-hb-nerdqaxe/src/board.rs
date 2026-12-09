@@ -86,10 +86,9 @@ pub const VDD_DISCHARGE: Duration = Duration::from_millis(500);
 /// A die temperature outside these is not a reading, °C.
 pub const DIE_MIN_C: f32 = -40.0;
 pub const DIE_MAX_C: f32 = 150.0;
-/// A die is read this long after the last one: a read holds the chain for
-/// about 2.5 s, while bm13xx-chain keeps at most 16 responses, the nonces
-/// beyond them lost.
-pub const DIE_PERIOD: Duration = Duration::from_secs(5);
+/// A die is read this long after the last one, its reading run a step at a
+/// time between the jobs and the nonces.
+pub const DIE_PERIOD: Duration = Duration::from_secs(1);
 
 /// The chain is stopped above these temperatures, in hundredths of °C.
 pub const MAX_DIE_TEMP: i16 = 70_00;
