@@ -104,7 +104,9 @@ impl Rig {
         Ok(Self {
             slots,
             threshold: match o.easy_bits {
-                Some(bits) => 2f64.powi(bits as i32 - 32),
+                // a hash with that many leading zero bits is below 2^(256 - bits),
+                // and difficulty 1 is the target 0xFFFF << 208
+                Some(bits) => 2f64.powi(bits as i32 - 32) * 65535.0 / 65536.0,
                 None => f64::from(o.config.ticket_difficulty),
             },
             job_ms: o.job_ms,
