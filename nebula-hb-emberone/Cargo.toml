@@ -13,6 +13,7 @@ cortex-m = { version = "0.7.7", features = ["inline-asm"] }
 cortex-m-rt = "0.7.7"
 defmt = "1.2"
 defmt-rtt = "1.3"
+embassy-embedded-hal = { version = "0.6", features = ["defmt"] }
 embassy-executor = { version = "0.10", features = [
     "platform-cortex-m",
     "executor-thread",
@@ -36,10 +37,15 @@ embedded-io-async = "0.7"
 fugit = "0.6"
 nebula-hicd = { path = "../nebula-hicd", features = ["defmt"] }
 panic-probe = { version = "1.0", features = ["print-defmt"] }
+pmbus-adapter = "0.1"
 portable-atomic = { version = "1.15", features = ["critical-section"] }
 postcard-rpc = { git = "https://github.com/jamesmunns/postcard-rpc", rev = "2469ebc614108ac2ab68d923d50c8da4c9f3e91d", features = ["embassy-usb-0_6-server"] }
 smart-leds = "0.4"
+smbus-adapter = "0.1"
 static_cell = "2.1.1"
+tmp1075 = { version = "0.2", default-features = false, features = ["async", "defmt"] }
+tmp451 = { version = "0.4", default-features = false, features = ["async", "defmt-03"] }
+tps546 = "0.1"
 
 [profile.release]
 debug = 2

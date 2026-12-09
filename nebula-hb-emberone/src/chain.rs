@@ -1,5 +1,5 @@
-//! The chain task: it owns the chips' serial line and reset, the board's
-//! power and I2C bus, and the LED. It powers the chain up and down on
+//! The chain task: it owns the chips' serial line and reset, their supplies,
+//! the board's sensors and the LED. It powers the chain up and down on
 //! [`Command`]s, sends it the jobs of [`JOBS`], publishes the nonces the
 //! chips find, and keeps the [`Status`] up to date.
 
@@ -12,8 +12,7 @@ use bm1362::BM1362;
 use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_rp::{
     gpio::Output,
-    i2c::{Async, I2c},
-    peripherals::{I2C1, PIO0},
+    peripherals::PIO0,
     pio_programs::ws2812::{Grb, PioWs2812},
 };
 use embassy_sync::{
@@ -30,7 +29,7 @@ use smart_leds::RGB8;
 use crate::{
     app::AppTx,
     board::{ASIC_BAUDRATE, ASIC_CNT, FREQ_MHZ, MAX_TEMP, VDD_MV},
-    power::{self, Tps546},
+    power::{Psu, Sensors},
     uart::AsicUart,
 };
 
@@ -88,7 +87,6 @@ const LED_HASHING: RGB8 = RGB8 { r: 0, g: 16, b: 0 };
 const LED_ERROR: RGB8 = RGB8 { r: 16, g: 0, b: 0 };
 
 pub type Led = PioWs2812<'static, PIO0, 0, 1, Grb>;
-pub type BoardI2c = I2c<'static, I2C1, Async>;
 
 pub struct Hw {
     pub uart: AsicUart,
@@ -98,7 +96,8 @@ pub struct Hw {
     pub pwr_en: Output<'static>,
     /// The chips' I/O supply.
     pub io_pwr_en: Output<'static>,
-    pub i2c: BoardI2c,
+    pub psu: Psu,
+    pub sensors: Sensors,
     pub led: Led,
 }
 
@@ -121,8 +120,7 @@ impl embedded_hal::digital::OutputPin for NoBusy {
 
 #[embassy_executor::task]
 pub async fn chain_task(mut hw: Hw, sender: Sender<AppTx>) {
-    let mut tps = Tps546::probe(&mut hw.i2c).await.ok();
-    if tps.is_none() {
+    if hw.psu.probe().await.is_err() {
         defmt::warn!("no TPS546");
     }
     hw.led.write(&[LED_IDLE]).await;
@@ -133,7 +131,7 @@ pub async fn chain_task(mut hw: Hw, sender: Sender<AppTx>) {
             None => match select(COMMANDS.receive(), Timer::after(TELEMETRY_PERIOD)).await {
                 Either::First(c) => c,
                 Either::Second(()) => {
-                    telemetry(&mut hw.i2c, tps.as_ref()).await;
+                    telemetry(&mut hw.sensors, &mut hw.psu).await;
                     continue;
                 }
             },
@@ -142,21 +140,18 @@ pub async fn chain_task(mut hw: Hw, sender: Sender<AppTx>) {
         while JOBS.try_receive().is_ok() {}
         match command {
             Command::Stop => {
-                power_off(&mut hw, tps.as_ref()).await;
+                power_off(&mut hw).await;
                 hw.led.write(&[LED_IDLE]).await;
                 STOPPED.signal(());
             }
             Command::Start(config) => {
-                if tps.is_none() {
-                    tps = Tps546::probe(&mut hw.i2c).await.ok();
-                }
-                let Some(regulator) = tps.as_ref() else {
+                if !hw.psu.found() && hw.psu.probe().await.is_err() {
                     STARTED.signal(Err(ChainError::Power));
                     continue;
-                };
+                }
                 hw.led.write(&[LED_STARTING]).await;
-                let (then, ok) = run(&mut hw, regulator, config, &sender).await;
-                power_off(&mut hw, tps.as_ref()).await;
+                let (then, ok) = run(&mut hw, config, &sender).await;
+                power_off(&mut hw).await;
                 update(|s| s.hashing = false);
                 hw.led.write(&[if ok { LED_IDLE } else { LED_ERROR }]).await;
                 if matches!(then, Some(Command::Stop)) {
@@ -170,15 +165,16 @@ pub async fn chain_task(mut hw: Hw, sender: Sender<AppTx>) {
 }
 
 /// Reads the sensors into the status; false above the temperature limit.
-async fn telemetry(i2c: &mut BoardI2c, tps: Option<&Tps546>) -> bool {
-    let left = power::tmp1075(i2c).await.ok();
-    let (right, asic) = match power::tmp451(i2c).await {
-        Ok((local, remote)) => (Some(local), remote),
-        Err(_) => (None, None),
+async fn telemetry(sensors: &mut Sensors, psu: &mut Psu) -> bool {
+    let left = sensors.left().await;
+    let (right, asic) = match sensors.right().await {
+        Some((local, remote)) => (Some(local), remote),
+        None => (None, None),
     };
-    let reading = match tps {
-        Some(t) => t.read(i2c).await.ok(),
-        None => None,
+    let reading = if psu.found() {
+        psu.read().await.ok()
+    } else {
+        None
     };
     update(|s| {
         s.temp_left = left;
@@ -200,28 +196,26 @@ async fn telemetry(i2c: &mut BoardI2c, tps: Option<&Tps546>) -> bool {
     }
 }
 
-async fn power_off(hw: &mut Hw, tps: Option<&Tps546>) {
+async fn power_off(hw: &mut Hw) {
     hw.resetn.set_low();
-    if let Some(t) = tps {
-        let _ = t.off(&mut hw.i2c).await;
+    if hw.psu.found() {
+        let _ = hw.psu.off().await;
     }
     hw.pwr_en.set_low();
     hw.io_pwr_en.set_low();
 }
 
 /// The supplies up, in order.
-async fn power_on(hw: &mut Hw, tps: &Tps546, vdd_mv: u16) -> Result<(), ChainError> {
+async fn power_on(hw: &mut Hw, vdd_mv: u16) -> Result<(), ChainError> {
     hw.resetn.set_low();
     hw.io_pwr_en.set_high();
     Timer::after(VDDIO_SETTLE).await;
     hw.pwr_en.set_high();
-    tps.on(&mut hw.i2c, vdd_mv)
-        .await
-        .map_err(|_| ChainError::Power)?;
+    hw.psu.on(vdd_mv).await.map_err(|_| ChainError::Power)?;
     let deadline = Instant::now() + VDD_TIMEOUT;
     loop {
         Timer::after_millis(20).await;
-        let r = tps.read(&mut hw.i2c).await.map_err(|_| ChainError::Power)?;
+        let r = hw.psu.read().await.map_err(|_| ChainError::Power)?;
         // within 5 %
         if r.on && r.vout_mv.abs_diff(u32::from(vdd_mv)) * 20 <= u32::from(vdd_mv) {
             defmt::info!("VDD {=u32} mV, VIN {=u32} mV", r.vout_mv, r.vin_mv);
@@ -240,12 +234,7 @@ fn serial<E>(_: Error<E, Infallible, Infallible>) -> ChainError {
 
 /// Runs the chain until a command, an error or overheating; returns the
 /// command, and false after an error.
-async fn run(
-    hw: &mut Hw,
-    tps: &Tps546,
-    config: ChainConfig,
-    sender: &Sender<AppTx>,
-) -> (Option<Command>, bool) {
+async fn run(hw: &mut Hw, config: ChainConfig, sender: &Sender<AppTx>) -> (Option<Command>, bool) {
     // the board's own settings unless given
     let vdd_mv = config.vdd_mv.unwrap_or(VDD_MV);
     let freq_mhz = config.freq_mhz.unwrap_or(FREQ_MHZ);
@@ -255,14 +244,15 @@ async fn run(
         s.rx_dropped = 0;
         s.asic_cnt = 0;
     });
-    if let Err(e) = power_on(hw, tps, vdd_mv).await {
+    if let Err(e) = power_on(hw, vdd_mv).await {
         STARTED.signal(Err(e));
         return (None, false);
     }
     let Hw {
         uart,
         resetn,
-        i2c,
+        psu,
+        sensors,
         led,
         ..
     } = hw;
@@ -287,7 +277,7 @@ async fn run(
         s.asic_cnt = asic_cnt as u8;
         s.freq_mhz = freq_mhz;
     });
-    telemetry(i2c, Some(tps)).await;
+    telemetry(sensors, psu).await;
     STARTED.signal(Ok(asic_cnt as u8));
     led.write(&[LED_HASHING]).await;
 
@@ -351,7 +341,7 @@ async fn run(
             next_telemetry += TELEMETRY_PERIOD;
             let dropped = chain.rx_dropped_bytes() as u32;
             update(|s| s.rx_dropped = dropped);
-            if !telemetry(i2c, Some(tps)).await {
+            if !telemetry(sensors, psu).await {
                 return (None, false);
             }
         }

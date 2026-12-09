@@ -7,6 +7,7 @@
 
 mod app;
 mod board;
+mod bus;
 mod chain;
 mod power;
 mod uart;
@@ -32,6 +33,7 @@ use {defmt_rtt as _, panic_probe as _};
 use crate::{
     app::{AppDriver, AppServer, Context, Hashboard, PBUFS, STORAGE},
     chain::Hw,
+    power::{Psu, Sensors},
     uart::AsicUart,
 };
 
@@ -74,7 +76,11 @@ fn hex(id: u64) -> [u8; 16] {
 
 #[embassy_executor::main]
 async fn main(spawner: Spawner) {
-    info!("{=str} {=str}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
+    info!(
+        "{=str} {=str}",
+        env!("CARGO_PKG_NAME"),
+        env!("CARGO_PKG_VERSION")
+    );
     let mut p = embassy_rp::init(Default::default());
 
     // the flash's unique ID: the device's ID and serial number
@@ -102,7 +108,13 @@ async fn main(spawner: Spawner) {
         RX_BUF.init([0; 1024]),
         uart_config,
     );
-    let i2c = i2c::I2c::new_async(p.I2C1, p.PIN_15, p.PIN_14, Irqs, i2c::Config::default());
+    let bus = bus::share(i2c::I2c::new_async(
+        p.I2C1,
+        p.PIN_15,
+        p.PIN_14,
+        Irqs,
+        i2c::Config::default(),
+    ));
     let Pio {
         mut common, sm0, ..
     } = Pio::new(p.PIO0, Irqs);
@@ -113,7 +125,8 @@ async fn main(spawner: Spawner) {
         resetn: Output::new(p.PIN_11, Level::Low),
         pwr_en: Output::new(p.PIN_0, Level::Low),
         io_pwr_en: Output::new(p.PIN_18, Level::Low),
-        i2c,
+        psu: Psu::new(bus),
+        sensors: Sensors::new(bus),
         led,
     };
 
