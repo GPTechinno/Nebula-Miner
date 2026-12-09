@@ -2393,6 +2393,7 @@ dependencies = [
 [[package]]
 name = "rp2350-rax"
 version = "0.1.0"
+source = "git+https://github.com/GPTechinno/rp2350-rax?branch=main#e6c85c7bae2ea492a644ad5ecd97dab3f68e90f0"
 dependencies = [
  "goblin",
  "rax 0.1.0 (git+https://github.com/Georges760/rax?rev=918646e2a01c5e78a28bffba1a316bf8b50b8247)",
