@@ -114,7 +114,7 @@ impl Psu {
     /// it to get there; returns the voltage set.
     pub async fn on(&mut self, mv: u16) -> Result<u16, Error> {
         let set = self.tps.set_vout(mv.min(VOUT_MAX_MV)).await?;
-        if !supervisor::wait_pulse().await {
+        if !supervisor::pulse_now().await {
             defmt::warn!("no heartbeat before the regulator's enable");
         }
         self.pwr_en.set_high();
