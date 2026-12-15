@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "ads1x1x"
 version = "0.3.0"
-source = "git+https://github.com/Georges760/ads1x1x-rs?branch=async#c427ea9249392673d51d3163f0303f48ce4ce66f"
+source = "git+https://github.com/Georges760/ads1x1x-rs?branch=stack#165f4c88e9093229d09554dbefef1ab8bdbd88b1"
 dependencies = [
  "embedded-hal 1.0.0",
  "embedded-hal-async",

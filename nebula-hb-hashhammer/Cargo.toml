@@ -62,4 +62,6 @@ incremental = false
 [patch.crates-io]
 smbus-adapter = { git = "https://github.com/Georges760/smbus-adapter", branch = "update-deps-and-block-read" }
 pmbus-adapter = { git = "https://github.com/GPTechinno/pmbus-adapter", branch = "heapless-0.9" }
-ads1x1x = { git = "https://github.com/Georges760/ads1x1x-rs", branch = "async" }
+# until eldruin/ads1x1x-rs#38 and #39 are released: async, and no conversion started by a
+# configuration write
+ads1x1x = { git = "https://github.com/Georges760/ads1x1x-rs", branch = "stack" }

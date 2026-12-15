@@ -19,6 +19,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+use ads1x1x::model::{Ads1x1x, Variant};
 use nebula_hb_emberone_emu::{
     bm13xx::{Chain, Model},
     devices::{Shared, Tmp1075},
@@ -26,7 +27,7 @@ use nebula_hb_emberone_emu::{
 use nebula_hb_forgeaxe_emu::devices::{Emc2302, Shared as Pmbus, Tps53647};
 use rp2040_rax::{Config, Event, Rp2040, devices::Peripherals};
 
-use crate::devices::{Ads1115, Gated, Tca9535};
+use crate::devices::{Gated, Tca9535};
 
 pub const ASIC_CNT: usize = 4;
 
@@ -127,7 +128,7 @@ pub struct HashHammer {
     pub fan: Pmbus<Emc2302>,
     pub tmp1075: Shared<Tmp1075>,
     pub expander: Shared<Tca9535>,
-    pub ads1115: Shared<Ads1115>,
+    pub ads1115: Shared<Ads1x1x>,
     /// The board's bus reaches the module.
     open: Arc<AtomicBool>,
     /// The board's 12 V is on.
@@ -178,7 +179,7 @@ impl HashHammer {
         let fan = Pmbus::new(emc2301());
         let tmp1075 = Shared::new(Tmp1075::default());
         let expander = Shared::new(Tca9535::default());
-        let ads1115 = Shared::new(Ads1115::default());
+        let ads1115 = Shared::new(Ads1x1x::new(Variant::Ads1115, 0x4b));
         let open = Arc::new(AtomicBool::new(false));
         {
             let mut p = chip.periph();
@@ -361,7 +362,12 @@ impl HashHammer {
         let input = selected
             .map(|i| diode_volts(i, self.die_temp[i]) + MUX_DROP)
             .fold(DIODE_OPEN, f64::min);
-        self.ads1115.lock().input = if self.supply { input } else { 0.0 };
+        {
+            let mut adc = self.ads1115.lock();
+            adc.set_input(0, if self.supply { input as f32 } else { 0.0 });
+            let elapsed = (now / 1000).saturating_sub(adc.now());
+            adc.advance(elapsed);
+        }
 
         let lit = |bit: u16| self.supply && driven & bit != 0 && exp & bit == 0;
         let p = self.chip.periph();

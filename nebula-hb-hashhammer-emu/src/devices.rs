@@ -1,7 +1,7 @@
-//! The HashHammer's own I2C devices: the I/O expander (a TCA9535), the
-//! ADS1115 that reads the dies' diodes, and [`Gated`], the board's bus
-//! switches, which let the module reach a device only while the board is
-//! powered, its bus handed to the module and the board selected.
+//! The HashHammer's own I2C devices: the I/O expander (a TCA9535) and
+//! [`Gated`], the board's bus switches, which let the module reach a device
+//! only while the board is powered, its bus handed to the module and the board
+//! selected.
 
 use std::sync::{
     Arc,
@@ -128,107 +128,5 @@ impl I2cDevice for Tca9535 {
         let v = self.value(self.pointer);
         self.pointer ^= 1;
         v
-    }
-}
-
-/// The ADS1115: a single-shot conversion of the input the board sets, done
-/// as soon as it starts, at the full-scale range of its configuration.
-pub struct Ads1115 {
-    pointer: u8,
-    expect_pointer: bool,
-    written: Vec<u8>,
-    reading: [u8; 2],
-    read_pos: usize,
-    config: u16,
-    thresholds: [u16; 2],
-    conversion: i16,
-    /// AIN0 − AIN1, V.
-    pub input: f64,
-}
-
-impl Default for Ads1115 {
-    fn default() -> Self {
-        Self {
-            pointer: 0,
-            expect_pointer: false,
-            written: Vec::new(),
-            reading: [0; 2],
-            read_pos: 0,
-            config: 0x8583,
-            thresholds: [0x8000, 0x7fff],
-            conversion: 0,
-            input: 0.0,
-        }
-    }
-}
-
-impl Ads1115 {
-    /// The full-scale range of the PGA setting, V.
-    fn full_scale(&self) -> f64 {
-        match (self.config >> 9) & 0x7 {
-            0 => 6.144,
-            1 => 4.096,
-            2 => 2.048,
-            3 => 1.024,
-            4 => 0.512,
-            _ => 0.256,
-        }
-    }
-
-    fn value(&self, reg: u8) -> u16 {
-        match reg & 0x03 {
-            0 => self.conversion as u16,
-            1 => self.config,
-            r => self.thresholds[usize::from(r - 2)],
-        }
-    }
-}
-
-impl I2cDevice for Ads1115 {
-    fn start(&mut self, read: bool) -> bool {
-        self.expect_pointer = !read;
-        self.written.clear();
-        if read {
-            self.reading = self.value(self.pointer).to_be_bytes();
-            self.read_pos = 0;
-        }
-        true
-    }
-
-    fn write(&mut self, byte: u8) -> bool {
-        if self.expect_pointer {
-            self.pointer = byte & 0x03;
-            self.expect_pointer = false;
-        } else {
-            self.written.push(byte);
-        }
-        true
-    }
-
-    fn read(&mut self, _ack: bool) -> u8 {
-        let b = self.reading.get(self.read_pos).copied().unwrap_or(0xff);
-        self.read_pos += 1;
-        b
-    }
-
-    fn stop(&mut self) {
-        if self.written.len() < 2 {
-            return;
-        }
-        let value = u16::from_be_bytes([self.written[0], self.written[1]]);
-        match self.pointer {
-            1 => {
-                self.config = value;
-                // OS set: one conversion, done at once, OS reading 1 again
-                if value & 0x8000 != 0 {
-                    let counts = self.input / self.full_scale() * 32768.0;
-                    self.conversion = counts.round().clamp(-32768.0, 32767.0) as i16;
-                }
-                self.config |= 0x8000;
-            }
-            p @ 2..=3 => self.thresholds[usize::from(p - 2)] = value,
-            _ => {}
-        }
-        self.written.clear();
     }
 }
