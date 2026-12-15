@@ -118,7 +118,7 @@ version = "1.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "76a5cf9d05ffa9c878c447b33b069605e890ebcd36d2761f86367873c2ecaa7f"
 dependencies = [
- "windows-sys 0.101.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -129,7 +129,7 @@ checksum = "2c2d00c1b2d84cef823d89d4da02ad8ff1e76c969e029da990b40f16dc834221"
 dependencies = [
  "anstyle",
  "once_cell_polyfill",
- "windows-sys 0.101.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -826,7 +826,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1097,6 +1097,12 @@ name = "hexfloat2"
 version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "befe65164a090041cdf6e0d21a0ec3198d856fbfe2b76e324a073e790bb49f8c"
+
+[[package]]
+name = "i2c-target"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9b8fdc90d8a6d1e501d9a5b771b7d1ca94ca53f45cf7706ccea433198da094b8"
 
 [[package]]
 name = "iana-time-zone"
@@ -1571,7 +1577,6 @@ dependencies = [
  "nebula-hb-emberone-emu",
  "nebula-hicd",
  "nebula-host",
- "rp2040-rax",
  "rp2350-rax",
  "sha2",
 ]
@@ -1642,7 +1647,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2406,18 +2411,20 @@ dependencies = [
 [[package]]
 name = "rp2040-rax"
 version = "0.1.0"
-source = "git+https://github.com/GPTechinno/rp2040-rax?branch=main#0cfc7aea5a97e11b567665b9d67c0791b81ed1a1"
+source = "git+https://github.com/GPTechinno/rp2040-rax?branch=main#25021f76faf9ffc62d2a4b50805416f2dd2609ca"
 dependencies = [
  "goblin",
+ "i2c-target",
  "rax 0.1.0 (git+https://github.com/Georges760/rax?rev=b7fdf494bef35db38313f8bcaf00686ce5b05325)",
 ]
 
 [[package]]
 name = "rp2350-rax"
 version = "0.1.0"
-source = "git+https://github.com/GPTechinno/rp2350-rax?branch=main#e6c85c7bae2ea492a644ad5ecd97dab3f68e90f0"
+source = "git+https://github.com/GPTechinno/rp2350-rax?branch=main#90e5d1a35baac585ac868c887df86a86673502f8"
 dependencies = [
  "goblin",
+ "i2c-target",
  "rax 0.1.0 (git+https://github.com/Georges760/rax?rev=918646e2a01c5e78a28bffba1a316bf8b50b8247)",
 ]
 
@@ -2453,7 +2460,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3368,7 +3375,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]

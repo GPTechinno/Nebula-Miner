@@ -46,22 +46,6 @@ impl<T: I2cDevice> I2cDevice for Shared<T> {
     }
 }
 
-/// The same device on an RP2040's bus.
-impl<T: I2cDevice> rp2040_rax::devices::i2c::I2cDevice for Shared<T> {
-    fn start(&mut self, read: bool) -> bool {
-        self.lock().start(read)
-    }
-    fn write(&mut self, byte: u8) -> bool {
-        self.lock().write(byte)
-    }
-    fn read(&mut self, ack: bool) -> u8 {
-        self.lock().read(ack)
-    }
-    fn stop(&mut self) {
-        self.lock().stop()
-    }
-}
-
 /// Selects a register with the first byte written after the address.
 #[derive(Default)]
 struct Pointer {

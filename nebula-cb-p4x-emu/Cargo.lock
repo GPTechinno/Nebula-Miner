@@ -1138,6 +1138,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "befe65164a090041cdf6e0d21a0ec3198d856fbfe2b76e324a073e790bb49f8c"
 
 [[package]]
+name = "i2c-target"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9b8fdc90d8a6d1e501d9a5b771b7d1ca94ca53f45cf7706ccea433198da094b8"
+
+[[package]]
 name = "iana-time-zone"
 version = "0.1.65"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1636,7 +1642,6 @@ dependencies = [
  "nebula-hb-emberone-emu",
  "nebula-hicd",
  "nebula-host",
- "rp2040-rax",
  "rp2350-rax",
  "sha2",
 ]
@@ -2507,18 +2512,20 @@ dependencies = [
 [[package]]
 name = "rp2040-rax"
 version = "0.1.0"
-source = "git+https://github.com/GPTechinno/rp2040-rax?branch=main#0cfc7aea5a97e11b567665b9d67c0791b81ed1a1"
+source = "git+https://github.com/GPTechinno/rp2040-rax?branch=main#25021f76faf9ffc62d2a4b50805416f2dd2609ca"
 dependencies = [
  "goblin",
+ "i2c-target",
  "rax 0.1.0 (git+https://github.com/Georges760/rax?rev=b7fdf494bef35db38313f8bcaf00686ce5b05325)",
 ]
 
 [[package]]
 name = "rp2350-rax"
 version = "0.1.0"
-source = "git+https://github.com/GPTechinno/rp2350-rax?branch=main#e6c85c7bae2ea492a644ad5ecd97dab3f68e90f0"
+source = "git+https://github.com/GPTechinno/rp2350-rax?branch=main#90e5d1a35baac585ac868c887df86a86673502f8"
 dependencies = [
  "goblin",
+ "i2c-target",
  "rax 0.1.0 (git+https://github.com/Georges760/rax?rev=918646e2a01c5e78a28bffba1a316bf8b50b8247)",
 ]
 
