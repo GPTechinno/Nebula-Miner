@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use nebula_hb_emberone_emu::logs::Logs;
+use nebula_emu_common::logs::Logs;
 use nebula_hb_nerdqaxe_emu::{
     nerdqaxe::NerdQAxe,
     view::{BoardView, Viewer},

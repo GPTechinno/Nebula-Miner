@@ -1,0 +1,19 @@
+[package]
+name = "nebula-emu-common"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "What the Nebula emulators share: the BM13xx chain model, the I2C devices several hashboards carry, firmware logs, pacing and the windows' toolkit"
+
+[dependencies]
+defmt-decoder = "1.2"
+goblin = "0.10"
+i2c-target = "0.1"
+sha2 = "0.10"
+png = "0.18"
+tps53647 = { version = "0.1.1", features = ["model"] }
+blit-ui = "0.1"
+blit-desktop = { version = "0.1", default-features = false, features = ["cpu"] }
+blit-gui = "0.1"
+blit-gui-widget = "0.1"
+blit-text-parley = { version = "0.1", default-features = false }

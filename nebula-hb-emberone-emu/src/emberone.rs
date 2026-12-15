@@ -9,13 +9,14 @@
 //! and their core supply within reach of its setting. Their power heats the
 //! board toward a steady temperature with a 30 s time constant.
 
-use rp2040_rax::{Config, Event, Rp2040, devices::Peripherals};
-
-use crate::{
+use nebula_emu_common::{
     bm13xx::{Chain, Model},
-    devices::{Shared, Tmp451, Tmp1075, Tps546},
+    devices::{Shared, Tmp1075},
     ws2812::Ws2812,
 };
+use rp2040_rax::{Config, Event, Rp2040, devices::Peripherals};
+
+use crate::devices::{Tmp451, Tps546};
 
 pub const ASIC_CNT: usize = 12;
 

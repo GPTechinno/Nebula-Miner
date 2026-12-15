@@ -1682,6 +1682,7 @@ dependencies = [
  "blit-ui",
  "emu-net",
  "esp32p4-rax",
+ "nebula-emu-common",
  "nebula-hb-emberone-emu",
  "nebula-hb-forgeaxe-emu",
  "nebula-hb-hashhammer-emu",
@@ -1693,7 +1694,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "nebula-hb-emberone-emu"
+name = "nebula-emu-common"
 version = "0.1.0"
 dependencies = [
  "blit-desktop",
@@ -1703,9 +1704,23 @@ dependencies = [
  "blit-ui",
  "defmt-decoder",
  "goblin",
+ "i2c-target",
+ "png",
+ "sha2",
+ "tps53647",
+]
+
+[[package]]
+name = "nebula-hb-emberone-emu"
+version = "0.1.0"
+dependencies = [
+ "blit-desktop",
+ "blit-gui",
+ "blit-gui-widget",
+ "blit-ui",
+ "nebula-emu-common",
  "nebula-hicd",
  "nebula-host",
- "png",
  "rp2040-rax",
  "sha2",
 ]
@@ -1718,12 +1733,11 @@ dependencies = [
  "blit-gui",
  "blit-gui-widget",
  "blit-ui",
- "nebula-hb-emberone-emu",
+ "nebula-emu-common",
  "nebula-hicd",
  "nebula-host",
  "rp2350-rax",
  "sha2",
- "tps53647",
 ]
 
 [[package]]
@@ -1735,8 +1749,7 @@ dependencies = [
  "blit-gui",
  "blit-gui-widget",
  "blit-ui",
- "nebula-hb-emberone-emu",
- "nebula-hb-forgeaxe-emu",
+ "nebula-emu-common",
  "nebula-hicd",
  "nebula-host",
  "rp2040-rax",
@@ -1751,11 +1764,9 @@ dependencies = [
  "blit-gui",
  "blit-gui-widget",
  "blit-ui",
- "nebula-hb-emberone-emu",
- "nebula-hb-forgeaxe-emu",
+ "nebula-emu-common",
  "nebula-hicd",
  "nebula-host",
- "png",
  "rp2040-rax",
  "sha2",
 ]
@@ -1793,6 +1804,7 @@ dependencies = [
 name = "nebula-usb-hub"
 version = "0.1.0"
 dependencies = [
+ "nebula-emu-common",
  "nebula-hb-emberone-emu",
  "nebula-hb-forgeaxe-emu",
  "nebula-hb-hashhammer-emu",

@@ -7,10 +7,10 @@
 
 use std::collections::HashMap;
 
+use nebula_emu_common::{logs::Logs, view::LedState};
 use nebula_hb_emberone_emu::{
     emberone::EmberOne,
-    logs::Logs,
-    view::{BoardView, LedState, Viewer},
+    view::{BoardView, Viewer},
 };
 use nebula_hicd::Job;
 use nebula_host::{

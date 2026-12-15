@@ -22,7 +22,7 @@ use emu_net::nat::{Router, RouterConfig};
 use esp32p4_rax::devices::i2c::Registers;
 use esp32p4_rax::devices::usb_serial_jtag::{Chunk, Frames};
 use esp32p4_rax::{Config, Esp32p4, Event};
-use nebula_hb_emberone_emu::logs::Logs;
+use nebula_emu_common::logs::Logs;
 use nebula_usb_hub::Bus;
 
 use crate::display::{Display, DisplayState, Screen};

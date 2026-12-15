@@ -6,18 +6,15 @@ license = "GPL-3.0-or-later"
 description = "The emberOne/00 hashboard on rp2040-rax: its chain of BM1362, regulator, sensors and LED, and a control board driving it, in a window"
 
 [dependencies]
-defmt-decoder = "1.2"
-goblin = "0.10"
+nebula-emu-common = { path = "../nebula-emu-common" }
 nebula-hicd = { path = "../nebula-hicd" }
 nebula-host = { path = "../nebula-host" }
 rp2040-rax = { git = "https://github.com/GPTechinno/rp2040-rax", branch = "main" }
 sha2 = "0.10"
-png = "0.18"
 blit-ui = "0.1"
 blit-desktop = { version = "0.1", default-features = false, features = ["cpu"] }
 blit-gui = "0.1"
 blit-gui-widget = "0.1"
-blit-text-parley = { version = "0.1", default-features = false }
 
 [profile.release]
 debug = 1

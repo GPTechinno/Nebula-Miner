@@ -1,71 +1,14 @@
-//! The board's I2C devices: the chain's regulator (a TPS546D24A) and the
-//! two temperature sensors (a TMP1075 and a TMP451).
+//! The emberOne/00's own I2C devices: the chain's regulator (a TPS546D24A)
+//! and the remote-diode sensor (a TMP451); its TMP1075 and [`Shared`], which
+//! puts a device on the bus while the board reads and sets it, are the
+//! common crate's.
+//!
+//! [`Shared`]: nebula_emu_common::devices::Shared
 
-use std::{
-    collections::BTreeMap,
-    sync::{Arc, Mutex, MutexGuard},
-};
+use std::collections::BTreeMap;
 
+use nebula_emu_common::devices::Pointer;
 use rp2040_rax::devices::i2c::I2cDevice;
-
-/// A device on the bus that the board also reads and sets.
-pub struct Shared<T>(Arc<Mutex<T>>);
-
-impl<T> Clone for Shared<T> {
-    fn clone(&self) -> Self {
-        Shared(self.0.clone())
-    }
-}
-
-impl<T> Shared<T> {
-    pub fn new(device: T) -> Self {
-        Shared(Arc::new(Mutex::new(device)))
-    }
-
-    pub fn lock(&self) -> MutexGuard<'_, T> {
-        self.0.lock().unwrap()
-    }
-}
-
-impl<T: I2cDevice> I2cDevice for Shared<T> {
-    fn start(&mut self, read: bool) -> bool {
-        self.lock().start(read)
-    }
-    fn write(&mut self, byte: u8) -> bool {
-        self.lock().write(byte)
-    }
-    fn read(&mut self, ack: bool) -> u8 {
-        self.lock().read(ack)
-    }
-    fn stop(&mut self) {
-        self.lock().stop()
-    }
-}
-
-/// Selects a register with the first byte written after the address.
-#[derive(Default)]
-struct Pointer {
-    reg: u8,
-    expect_reg: bool,
-}
-
-impl Pointer {
-    fn start(&mut self, read: bool) {
-        self.expect_reg = !read;
-    }
-
-    /// None when the byte selected the register, else the register the byte
-    /// is for.
-    fn write(&mut self, byte: u8) -> Option<u8> {
-        if self.expect_reg {
-            self.reg = byte;
-            self.expect_reg = false;
-            None
-        } else {
-            Some(self.reg)
-        }
-    }
-}
 
 const OPERATION: u8 = 0x01;
 const CLEAR_FAULTS: u8 = 0x03;
@@ -211,75 +154,6 @@ impl I2cDevice for Tps546 {
         {
             self.store.insert(cmd, std::mem::take(&mut self.data));
         }
-    }
-}
-
-/// The TMP1075: 16-bit registers, most significant byte first.
-pub struct Tmp1075 {
-    pointer: Pointer,
-    regs: [u16; 4],
-    written: Vec<u8>,
-    reading: [u8; 2],
-    read_pos: usize,
-    /// °C.
-    pub temperature: f64,
-}
-
-impl Default for Tmp1075 {
-    fn default() -> Self {
-        Tmp1075 {
-            pointer: Pointer::default(),
-            regs: [0, 0x00ff, 0x4b00, 0x5000],
-            written: Vec::new(),
-            reading: [0; 2],
-            read_pos: 0,
-            temperature: 25.0,
-        }
-    }
-}
-
-impl Tmp1075 {
-    fn value(&self, reg: u8) -> u16 {
-        match reg {
-            // 12 bits left aligned, 1/16 °C
-            0x00 => ((self.temperature * 16.0).round().clamp(-2048.0, 2047.0) as i16 as u16) << 4,
-            0x01..=0x03 => self.regs[usize::from(reg)],
-            0x0f => 0x7500,
-            _ => 0,
-        }
-    }
-}
-
-impl I2cDevice for Tmp1075 {
-    fn start(&mut self, read: bool) -> bool {
-        self.pointer.start(read);
-        self.written.clear();
-        if read {
-            self.reading = self.value(self.pointer.reg).to_be_bytes();
-            self.read_pos = 0;
-        }
-        true
-    }
-
-    fn write(&mut self, byte: u8) -> bool {
-        if self.pointer.write(byte).is_some() {
-            self.written.push(byte);
-        }
-        true
-    }
-
-    fn read(&mut self, _ack: bool) -> u8 {
-        let b = self.reading.get(self.read_pos).copied().unwrap_or(0xff);
-        self.read_pos += 1;
-        b
-    }
-
-    fn stop(&mut self) {
-        let reg = self.pointer.reg;
-        if self.written.len() >= 2 && (0x01..=0x03).contains(&reg) {
-            self.regs[usize::from(reg)] = u16::from_be_bytes([self.written[0], self.written[1]]);
-        }
-        self.written.clear();
     }
 }
 

@@ -20,11 +20,10 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use nebula_hb_emberone_emu::{
+use nebula_emu_common::{
     bm13xx::{Chain, Model},
-    devices::{Shared, Tmp1075},
+    devices::{Emc2302, Regulator, Shared, Tmp1075},
 };
-use nebula_hb_forgeaxe_emu::devices::{Emc2302, Regulator, Shared as Pmbus};
 use rp2040_rax::{Config, Event, Rp2040, devices::Peripherals};
 
 use crate::devices::Supplied;
@@ -74,8 +73,8 @@ fn regulator() -> Regulator {
 pub struct NerdQAxe {
     pub chip: Rp2040,
     pub chain: Chain,
-    pub tps: Pmbus<Regulator>,
-    pub fan: Pmbus<Emc2302>,
+    pub tps: Shared<Regulator>,
+    pub fan: Shared<Emc2302>,
     pub tmp1075_board: Shared<Tmp1075>,
     pub tmp1075_vrm: Shared<Tmp1075>,
     /// The board's 12 V is on.
@@ -120,8 +119,8 @@ impl NerdQAxe {
         let mut config = Config::new(rom);
         config.seed = unique_id;
         let chip = Rp2040::new(config, elf)?;
-        let tps = Pmbus::new(regulator());
-        let fan = Pmbus::new(Emc2302::default());
+        let tps = Shared::new(regulator());
+        let fan = Shared::new(Emc2302::default());
         let tmp1075_board = Shared::new(Tmp1075::default());
         let tmp1075_vrm = Shared::new(Tmp1075::default());
         let powered = Arc::new(AtomicBool::new(false));

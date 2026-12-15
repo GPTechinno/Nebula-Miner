@@ -11,6 +11,7 @@ description = "The Nebula control board on an M5Stack CoreP4X emulated, in a win
 esp32p4-rax = { git = "https://github.com/GPTechinno/esp32p4-rax", rev = "a776c015381099528158a7303a21416e48117318" }
 # the network around the board: a router with DHCP, DNS and NAT to the host's sockets
 emu-net = { git = "https://github.com/GPTechinno/emu-net", branch = "main" }
+nebula-emu-common = { path = "../nebula-emu-common" }
 nebula-hb-emberone-emu = { path = "../nebula-hb-emberone-emu" }
 nebula-hb-forgeaxe-emu = { path = "../nebula-hb-forgeaxe-emu" }
 nebula-hb-hashhammer-emu = { path = "../nebula-hb-hashhammer-emu" }

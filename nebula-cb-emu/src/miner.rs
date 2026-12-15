@@ -6,7 +6,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use nebula_hb_emberone_emu::logs::Logs;
+use nebula_emu_common::logs::Logs;
 use nebula_test_pool::Stats;
 use nebula_usb_hub::{
     Bus, Device,

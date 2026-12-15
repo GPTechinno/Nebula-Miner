@@ -42,13 +42,15 @@ without a supply or a frequency, so the board uses its own (1.15 V, 600 MHz; `--
 with a ticket of 256 and BIP 320's version mask (`--ticket`), sends it a job every 5 s (`--job-ms`)
 and checks the header of each share it sends back.
 
-- **Chain**: four BM1370, the emberOne emulator's chain model, at 115 200 baud, then 520 833 after
+- **Chain**: four BM1370, `nebula-emu-common`'s chain model, at 115 200 baud, then 520 833 after
   the firmware's `change_baudrate` (with the domain's relays and its last chip's clock output);
   each chip's address in its nonces' byte-swapped word. The frequency ramp to 600 MHz takes about
   55 s of virtual time.
-- **Supply**: the TPS53647 in VR12.0 VID mode at 0x71; its output on with `PWR_EN` (GPIO33) and
-  `OPERATION`, `VR_RDY` (GPIO30) high while it is; capped at `VOUT_MAX`; its input, current,
-  power and temperature from the board.
+- **Supply**: the TPS53647 at 0x71, the `tps53647` crate's model through `nebula-emu-common`, three
+  phases fitted: its NVM at its factory values (VR12.0), its soft start to VBOOT once `PWR_EN`
+  (GPIO33) turns it on (`ON_OFF_CONFIG` at its default: the pin alone), `VR_RDY` (GPIO30) after
+  it, the slew to `VOUT_COMMAND` within `VOUT_MAX`, its telemetry and protections; its input, load
+  current and temperature from the board.
 - **Supervisor**: the SLG46826 at 0x08 lets the regulator on while the firmware's heartbeat (a
   rising edge on register 0x7A) came in the last 10 s, an assumed timeout.
 - **Temperatures**: the TMP102s at 0x48 (hashboard) and 0x49 (PSU); the TMP464 at 0x4A, its local

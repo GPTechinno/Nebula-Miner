@@ -18,11 +18,12 @@ use blit_gui::rectangle::Rectangle;
 use blit_gui::style::{Border, BorderRadius};
 use blit_gui::text::{Text, TextStyle};
 use blit_gui_widget::layout::{Align, Sizing, flex};
-use nebula_hb_emberone_emu::gui::{
-    self, ACCENT, At, BACKGROUND, BAD, Ctx, GOOD, LogPane, MUTED, PANEL, TEXT, Ui, board_card,
-    button, glow, text,
+use nebula_emu_common::gui::{
+    self, ACCENT, At, BACKGROUND, BAD, Ctx, GOOD, LogPane, MUTED, PANEL, TEXT, Ui, button, glow,
+    text,
 };
-use nebula_hb_emberone_emu::pace::Pace;
+use nebula_emu_common::pace::Pace;
+use nebula_hb_emberone_emu::gui::{board_card, board_picture};
 use nebula_hb_forgeaxe_emu::gui::board_card as forgeaxe_card;
 use nebula_hb_hashhammer_emu::gui::board_card as hashhammer_card;
 use nebula_hb_nerdqaxe_emu::gui::{board_card as nerdqaxe_card, board_picture as nerdqaxe_picture};
@@ -432,7 +433,7 @@ impl Application for App {
     type Context = Ctx;
 
     fn new(proxy: EventLoopProxy<Wake>, _: TaskScope<Self>, ctx: &mut Ctx) -> Self {
-        let picture = gui::board_picture(ctx);
+        let picture = board_picture(ctx);
         let nerdqaxe_picture = nerdqaxe_picture(ctx);
         let (o, pool) = HANDOFF.lock().unwrap().take().expect("emulator handoff");
         let session = start(o, pool, move || {

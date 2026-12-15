@@ -20,11 +20,10 @@ use std::sync::{
 };
 
 use ads1x1x::model::{Ads1x1x, Variant};
-use nebula_hb_emberone_emu::{
+use nebula_emu_common::{
     bm13xx::{Chain, Model},
-    devices::{Shared, Tmp1075},
+    devices::{Emc2302, Regulator, Shared, Tmp1075},
 };
-use nebula_hb_forgeaxe_emu::devices::{Emc2302, Regulator, Shared as Pmbus};
 use rp2040_rax::{Config, Event, Rp2040, devices::Peripherals};
 
 use crate::devices::{Gated, Tca9535};
@@ -117,8 +116,8 @@ fn emc2301() -> Emc2302 {
 pub struct HashHammer {
     pub chip: Rp2040,
     pub chain: Chain,
-    pub tps: Pmbus<Regulator>,
-    pub fan: Pmbus<Emc2302>,
+    pub tps: Shared<Regulator>,
+    pub fan: Shared<Emc2302>,
     pub tmp1075: Shared<Tmp1075>,
     pub expander: Shared<Tca9535>,
     pub ads1115: Shared<Ads1x1x>,
@@ -168,8 +167,8 @@ impl HashHammer {
         let mut config = Config::new(rom);
         config.seed = unique_id;
         let chip = Rp2040::new(config, elf)?;
-        let tps = Pmbus::new(regulator());
-        let fan = Pmbus::new(emc2301());
+        let tps = Shared::new(regulator());
+        let fan = Shared::new(emc2301());
         let tmp1075 = Shared::new(Tmp1075::default());
         let expander = Shared::new(Tca9535::default());
         let ads1115 = Shared::new(Ads1x1x::new(Variant::Ads1115, 0x4b));

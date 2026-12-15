@@ -41,17 +41,19 @@ switching every board's 12 V.
 
 - **Pico**: powered by its USB, its 3.3 V the board's 3.3 V rail, so the fan controller and the
   sensors answer whenever it runs; the bus's pull-ups up.
-- **Chain**: four BM1370, the emberOne emulator's chain model, behind the level shifter whose chip
+- **Chain**: four BM1370, `nebula-emu-common`'s chain model, behind the level shifter whose chip
   side is the chips' 1.2 V: no traffic and the chips in reset without LDO_EN (GPIO13), held in
   reset by RESET (GPIO10) or without their core supply; 115 200 baud, then 520 833 after the
   firmware's `change_baudrate()`. The frequency ramp to 600 MHz takes about 55 s of virtual time.
   Each chip's ADC converts its die's temperature as the firmware's `read_die_temp()` reads it
   (`ADC_VOLTAGE_DATAOUT`, its two series of conversions).
-- **Supply**: the Forge Axe emulator's TPS53647 model at 0x71, VR12.0, IMAX 120 A at power-up and
-  three phases (the fourth's CSP pin tied to 3.3 V), its output on with PWR_EN (GPIO11) and capped
-  at VOUT_MAX, VR_RDY (GPIO12) high while the output is up; it answers only with the 12 V.
+- **Supply**: the TPS53647 at 0x71, the `tps53647` crate's model through `nebula-emu-common`, its
+  NVM at its factory values (VR12.0, IMAX 120 A) and three phases fitted (the fourth's CSP pin tied
+  to 3.3 V); its soft start to VBOOT once PWR_EN (GPIO11) turns it on (`ON_OFF_CONFIG` at its
+  default: the pin alone), VR_RDY (GPIO12) after it, the slew to `VOUT_COMMAND` within `VOUT_MAX`;
+  it answers only with the 12 V, and gets a power-on reset when the 12 V comes back.
 - **Sensors and fans**: a TMP1075 at 0x48 by the chips, seeing the board's temperature, one at 0x49
-  by the power stages, half way from the board's to the regulator's; the Forge Axe emulator's
+  by the power stages, half way from the board's to the regulator's; `nebula-emu-common`'s
   EMC2302 model at 0x2E and two fans (5000 RPM at full, stalled below 10 %, full speed 4 s after
   the Pico's power-up without a write), turning only with the 12 V.
 - **Heat**: the chips' power (18.4 W each at 600 MHz and 1.15 V) heats the board, the dies and the

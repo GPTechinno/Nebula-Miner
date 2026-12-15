@@ -1,10 +1,8 @@
 //! What a window shows of a Forge Axe, taken from the board as it runs.
 
-use nebula_hb_emberone_emu::view::LedState;
+use nebula_emu_common::view::{HashRate, LedState};
 
 use crate::forgeaxe::{ASIC_CNT, ForgeAxe, Leds};
-
-const PS_PER_S: f64 = 1e12;
 
 #[derive(Clone, Debug, Default)]
 pub struct BoardView {
@@ -48,24 +46,13 @@ impl BoardView {
 /// last take.
 #[derive(Default)]
 pub struct Viewer {
-    last: Option<(u64, u64)>,
-    rate: f64,
+    rate: HashRate,
 }
 
 impl Viewer {
     pub fn view(&mut self, board: &ForgeAxe) -> BoardView {
-        let now = board.chip.now();
         let chain = &board.chain;
-        match self.last {
-            Some((t, hashes)) if now > t => {
-                let dt = (now - t) as f64 / PS_PER_S;
-                if dt >= 0.5 {
-                    self.rate = (chain.hashes - hashes) as f64 / dt;
-                    self.last = Some((now, chain.hashes));
-                }
-            }
-            _ => self.last = Some((now, chain.hashes)),
-        }
+        let emulated = self.rate.update(board.chip.now(), chain.hashes);
         let (vin, vdd, idd) = board.power();
         let (board_temp, _) = board.temperatures();
         let hashing = chain.hashing();
@@ -85,7 +72,7 @@ impl Viewer {
             jobs: chain.jobs_received,
             hashes: chain.hashes,
             nonces: chain.nonces_found,
-            emulated: self.rate,
+            emulated,
             stopped: None,
         }
     }

@@ -1574,7 +1574,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "nebula-hb-emberone-emu"
+name = "nebula-emu-common"
 version = "0.1.0"
 dependencies = [
  "blit-desktop",
@@ -1584,11 +1584,10 @@ dependencies = [
  "blit-ui",
  "defmt-decoder",
  "goblin",
- "nebula-hicd",
- "nebula-host",
+ "i2c-target",
  "png",
- "rp2040-rax",
  "sha2",
+ "tps53647",
 ]
 
 [[package]]
@@ -1599,12 +1598,11 @@ dependencies = [
  "blit-gui",
  "blit-gui-widget",
  "blit-ui",
- "nebula-hb-emberone-emu",
+ "nebula-emu-common",
  "nebula-hicd",
  "nebula-host",
  "rp2350-rax",
  "sha2",
- "tps53647",
 ]
 
 [[package]]
@@ -2329,31 +2327,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rax"
-version = "0.1.0"
-source = "git+https://github.com/Georges760/rax?rev=b7fdf494bef35db38313f8bcaf00686ce5b05325#b7fdf494bef35db38313f8bcaf00686ce5b05325"
-dependencies = [
- "bitflags 2.13.2",
- "clap",
- "ctrlc",
- "getrandom",
- "goblin",
- "libc",
- "linux-loader",
- "roxmltree",
- "serde",
- "serde_json",
- "sha2",
- "thiserror 2.0.21",
- "toml",
- "tracing",
- "tracing-subscriber",
- "uklad",
- "vm-memory",
- "zstd",
-]
-
-[[package]]
 name = "read-fonts"
 version = "0.41.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2430,23 +2403,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "rp2040-rax"
-version = "0.1.0"
-source = "git+https://github.com/GPTechinno/rp2040-rax?branch=main#25021f76faf9ffc62d2a4b50805416f2dd2609ca"
-dependencies = [
- "goblin",
- "i2c-target",
- "rax 0.1.0 (git+https://github.com/Georges760/rax?rev=b7fdf494bef35db38313f8bcaf00686ce5b05325)",
-]
-
-[[package]]
 name = "rp2350-rax"
 version = "0.1.0"
 source = "git+https://github.com/GPTechinno/rp2350-rax?branch=main#90e5d1a35baac585ac868c887df86a86673502f8"
 dependencies = [
  "goblin",
  "i2c-target",
- "rax 0.1.0 (git+https://github.com/Georges760/rax?rev=918646e2a01c5e78a28bffba1a316bf8b50b8247)",
+ "rax",
 ]
 
 [[package]]

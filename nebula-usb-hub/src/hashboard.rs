@@ -5,7 +5,8 @@
 //! with its USB driven by the control board's host; and what a window shows
 //! of each.
 
-use nebula_hb_emberone_emu::{bm13xx::Chain, emberone::EmberOne, view as emberone_view};
+use nebula_emu_common::bm13xx::Chain;
+use nebula_hb_emberone_emu::{emberone::EmberOne, view as emberone_view};
 use nebula_hb_forgeaxe_emu::{forgeaxe::ForgeAxe, view as forgeaxe_view};
 use nebula_hb_hashhammer_emu::{hashhammer::HashHammer, view as hashhammer_view};
 use nebula_hb_nerdqaxe_emu::{nerdqaxe::NerdQAxe, view as nerdqaxe_view};

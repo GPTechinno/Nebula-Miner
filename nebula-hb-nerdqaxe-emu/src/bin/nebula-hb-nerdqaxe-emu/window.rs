@@ -16,10 +16,10 @@ use blit_gui::image::ImageHandle;
 use blit_gui::rectangle::Rectangle;
 use blit_gui::style::BorderRadius;
 use blit_gui_widget::layout::{Align, Sizing, flex};
-use nebula_hb_emberone_emu::gui::{
+use nebula_emu_common::gui::{
     self, ACCENT, BACKGROUND, BAD, Ctx, GOOD, LogPane, MUTED, PANEL, TEXT, Ui, button, text,
 };
-use nebula_hb_emberone_emu::pace::Pace;
+use nebula_emu_common::pace::Pace;
 use nebula_hb_nerdqaxe_emu::gui::{board_card, board_picture};
 use nebula_hb_nerdqaxe_emu::view::BoardView;
 

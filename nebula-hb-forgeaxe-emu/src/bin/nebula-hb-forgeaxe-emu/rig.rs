@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use nebula_hb_emberone_emu::{logs::Logs, view::LedState};
+use nebula_emu_common::{logs::Logs, view::LedState};
 use nebula_hb_forgeaxe_emu::{
     forgeaxe::ForgeAxe,
     view::{BoardView, Viewer},

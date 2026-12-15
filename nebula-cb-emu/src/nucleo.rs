@@ -11,7 +11,7 @@ use std::sync::{
 
 use emu_net::TICK_HZ;
 use emu_net::nat::{Router, RouterConfig};
-use nebula_hb_emberone_emu::logs::Logs;
+use nebula_emu_common::logs::Logs;
 use stm32h7_rax::devices::otg::UsbBus;
 use stm32h7_rax::devices::rcc::{RESET_IWDG1, RESET_SOFTWARE};
 use stm32h7_rax::machine::{Config, Event, Stm32h7};

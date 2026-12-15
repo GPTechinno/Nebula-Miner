@@ -11,13 +11,14 @@
 //! The chips' power heats the board and the dies toward a steady
 //! temperature that the fans' airflow lowers.
 
-use nebula_hb_emberone_emu::{
+use nebula_emu_common::{
     bm13xx::{Chain, Model},
+    devices::{Emc2302, Regulator, Shared},
     ws2812::Ws2812,
 };
 use rp2350_rax::{Config, Event, Rp2350, Variant, devices::Peripherals};
 
-use crate::devices::{Eeprom, Emc2302, Regulator, Shared, Slg46826, Tmp102, Tmp464, forge_record};
+use crate::devices::{Eeprom, Slg46826, Tmp102, Tmp464, forge_record};
 
 pub const ASIC_CNT: usize = 4;
 

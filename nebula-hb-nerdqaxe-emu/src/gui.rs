@@ -5,14 +5,15 @@
 //! picture.
 
 use blit_gui::color::Color;
-use blit_gui::image::{Image, ImageData, ImageFormat, ImageHandle, ImagePixels, ImageSampling};
+use blit_gui::image::{Image, ImageHandle, ImageSampling};
 use blit_gui::rectangle::Rectangle;
 use blit_gui::style::{Border, BorderRadius};
 use blit_gui_widget::layout::{Align, Sizing, flex};
-use nebula_hb_emberone_emu::gui::{
-    ACCENT, At, BAD, Ctx, GOOD, MUTED, PANEL, TEXT, Ui, WARN, button, glow, text,
+use nebula_emu_common::gui::{
+    ACCENT, BAD, Ctx, GOOD, MUTED, PANEL, TEXT, UNLIT, Ui, WARN, block, button, glow, heat, label,
+    picture, text,
 };
-use nebula_hb_emberone_emu::view::si;
+use nebula_emu_common::view::si;
 
 use crate::nerdqaxe::FAN_MAX_RPM;
 use crate::view::BoardView;
@@ -47,94 +48,14 @@ const FAN_PX: f32 = 70.0;
 const PICO_GREEN: Color = Color::rgb(0x1f, 0x6b, 0x3a);
 const METAL: Color = Color::rgb(0xb4, 0xb8, 0xbd);
 const DARK: Color = Color::rgb(0x10, 0x12, 0x16);
-const UNLIT: Color = Color::rgb(0x3a, 0x3e, 0x46);
 
 /// The board's picture, if it decodes.
 pub fn board_picture(ctx: &mut Ctx) -> Option<ImageHandle> {
-    let decoded = (|| -> Result<(u32, u32, Vec<u8>), png::DecodingError> {
-        let mut decoder = png::Decoder::new(std::io::Cursor::new(BOARD_PNG));
-        decoder.set_transformations(png::Transformations::ALPHA);
-        let mut reader = decoder.read_info()?;
-        let mut rgba = vec![0; reader.output_buffer_size().unwrap_or(0)];
-        let info = reader.next_frame(&mut rgba)?;
-        rgba.truncate(info.buffer_size());
-        Ok((info.width, info.height, rgba))
-    })();
-    match decoded {
-        Ok((width, height, rgba)) => ctx
-            .create_image(ImageData::new(
-                ImagePixels::Owned(rgba.into_boxed_slice()),
-                ImageFormat::Rgba8,
-                width,
-                height,
-            ))
-            .ok(),
-        Err(e) => {
-            eprintln!("the board's picture is not shown: {e}");
-            None
-        }
-    }
+    picture(ctx, BOARD_PNG)
 }
 
-/// A die at `t` °C: blue when cold, through amber, to red at 90 °C.
-fn heat(t: f64) -> Color {
-    let x = ((t - 25.0) / 65.0).clamp(0.0, 1.0) as f32;
-    let mix = |a: u8, b: u8, f: f32| (f32::from(a) + (f32::from(b) - f32::from(a)) * f) as u8;
-    if x < 0.5 {
-        let f = x * 2.0;
-        Color::rgb(mix(0x3b, 0xe0, f), mix(0x6e, 0x9a, f), mix(0xb8, 0x30, f))
-    } else {
-        let f = (x - 0.5) * 2.0;
-        Color::rgb(mix(0xe0, 0xe8, f), mix(0x9a, 0x3a, f), mix(0x30, 0x2c, f))
-    }
-}
-
-/// A rounded rectangle of `color` at `x`, `y` in `parent`.
-fn block<L: blit::Layout<Ctx>>(
-    parent: &mut blit::Ui<'_, Ctx, blit::state::Open<L>>,
-    (x, y, width, height): (f32, f32, f32, f32),
-    color: Color,
-    radius: f32,
-) {
-    let id = parent.id();
-    parent
-        .place(
-            id,
-            At {
-                x,
-                y,
-                width,
-                height,
-            },
-        )
-        .insert(
-            Rectangle::new()
-                .background(color)
-                .radius(BorderRadius::all(radius)),
-        );
-}
-
-/// `label` at `x`, `y` in `parent`, in a box of `width` by `height`.
-fn label<L: blit::Layout<Ctx>>(
-    parent: &mut blit::Ui<'_, Ctx, blit::state::Open<L>>,
-    (x, y, width, height): (f32, f32, f32, f32),
-    label: &str,
-    size: f32,
-    color: Color,
-) {
-    let id = parent.id();
-    parent
-        .place(
-            id,
-            At {
-                x,
-                y,
-                width,
-                height,
-            },
-        )
-        .build(|ui: Ui<'_>| text(ui, label, size, color));
-}
+/// The dies' temperature drawn red, °C.
+const HOT: f64 = 90.0;
 
 /// The board drawn in `side` pixels of width.
 fn drawing(ui: Ui<'_>, picture: Option<&ImageHandle>, view: &BoardView, side: f32) {
@@ -160,7 +81,7 @@ fn drawing(ui: Ui<'_>, picture: Option<&ImageHandle>, view: &BoardView, side: f3
             continue;
         }
         let t = view.die_temps[i];
-        block(&mut board, at(r), heat(t), 4.0 * k);
+        block(&mut board, at(r), heat(t, HOT), 4.0 * k);
         if side >= 300.0 {
             label(
                 &mut board,

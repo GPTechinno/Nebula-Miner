@@ -30,7 +30,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use nebula_hb_emberone_emu::pace::Pace;
+use nebula_emu_common::pace::Pace;
 use nebula_test_pool as pool;
 
 use crate::miner::{Line, Miner, PS_PER_MS, SLICE_PS, Source};

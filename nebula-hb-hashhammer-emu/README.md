@@ -43,21 +43,23 @@ switching every board's 12 V.
   clock SR_DAT (GPIO14) into the board-select flip-flop; the board's I2C devices answer while both
   hold. The emulation runs in 25 µs slices while the module selects the board, so the switches
   follow the token as the firmware clocks it.
-- **Chain**: four BM1370, the emberOne emulator's chain model, behind the level shifter that VLS_OE
+- **Chain**: four BM1370, `nebula-emu-common`'s chain model, behind the level shifter that VLS_OE
   (GPIO11) enables with the chips' I/O supplies on, their reset on GPIO10; 115 200 baud, then
   520 833 after the firmware's `change_baudrate()`. The frequency ramp to 600 MHz takes about 55 s
   of virtual time.
 - **Expander**: the TCA9535 at 0x20, its pins as the v2 schematic has them: the I/O supplies (P15),
   the regulator's enable (P16, pulled down), its VR_RDY (P17), the alerts (idle high), the four LEDs
   lit low, the diode multiplexer (P10 to P13).
-- **Supply**: the Forge Axe emulator's TPS53647 model at 0x71, VR12.0, IMAX 120 A and three phases
-  as programmed; its output on with its enable and capped at VOUT_MAX.
+- **Supply**: the TPS53647 at 0x71, the `tps53647` crate's model through `nebula-emu-common`, its
+  NVM at its factory values (VR12.0, IMAX 120 A) and three phases fitted; its soft start to VBOOT
+  once its enable (P16) turns it on (`ON_OFF_CONFIG` at its default: the pin alone), VR_RDY after
+  it, the slew to `VOUT_COMMAND` within `VOUT_MAX`; a power-on reset when the 12 V comes back.
 - **Dies**: the ADS1115 at 0x4B converts the voltage of the diode the multiplexer selects, on 2.5 mA,
   once the chip routes it out (register 0x54 = 2): a diode with its own offset, the silicon's band
   gap at 1.205 V and its curvature, so that the firmware's references and slope meet a diode that
   is not quite the one they assume; with none selected the current source's node sits at 2.4 V.
 - **Sensors and fan**: the TMP1075 at 0x4A, by the module, seeing 85 % of the board's rise over the
-  ambient; the Forge Axe emulator's EMC2302 model as an EMC2301 (product 0x37) at 0x2F and one fan
+  ambient; `nebula-emu-common`'s EMC2302 model as an EMC2301 (product 0x37) at 0x2F and one fan
   (5000 RPM at full, stalled below 10 %, full speed 4 s after power-up without a write).
 - **Heat**: the chips' power (18.4 W each at 600 MHz and 1.15 V) heats the board, the dies and the
   regulator toward a steady temperature that the fan's airflow lowers; the firmware's fan loop
