@@ -17,7 +17,7 @@ use nebula_hb_emberone_emu::{
 };
 use rp2350_rax::{Config, Event, Rp2350, Variant, devices::Peripherals};
 
-use crate::devices::{Eeprom, Emc2302, Shared, Slg46826, Tmp102, Tmp464, Tps53647, forge_record};
+use crate::devices::{Eeprom, Emc2302, Regulator, Shared, Slg46826, Tmp102, Tmp464, forge_record};
 
 pub const ASIC_CNT: usize = 4;
 
@@ -73,7 +73,7 @@ pub struct Leds {
 pub struct ForgeAxe {
     pub chip: Rp2350,
     pub chain: Chain,
-    pub tps: Shared<Tps53647>,
+    pub tps: Shared<Regulator>,
     pub tmp_hb: Shared<Tmp102>,
     pub tmp_psu: Shared<Tmp102>,
     pub tmp464: Shared<Tmp464>,
@@ -103,7 +103,7 @@ impl ForgeAxe {
         config.chip_id = chip_id;
         config.seed = chip_id;
         let chip = Rp2350::new(config, elf)?;
-        let tps = Shared::new(Tps53647::default());
+        let tps = Shared::new(Regulator::new(0x71, 3));
         let tmp_hb = Shared::new(Tmp102::default());
         let tmp_psu = Shared::new(Tmp102::default());
         let tmp464 = Shared::new(Tmp464::default());
@@ -179,13 +179,14 @@ impl ForgeAxe {
             red2: !high(PIN_LED_RED2),
         };
 
-        let vdd = {
+        let (vdd, vr_rdy) = {
             let mut tps = self.tps.lock();
-            tps.enabled = high(PIN_PWR_EN);
-            tps.allowed = alive;
-            tps.vout()
+            // the supervisor holds the regulator off without a heartbeat
+            tps.set_enable(high(PIN_PWR_EN) && alive);
+            tps.run_to(now);
+            (tps.vout(), tps.vr_ready())
         };
-        p.io.set_input(PIN_VR_RDY, Some(vdd > 0.0));
+        p.io.set_input(PIN_VR_RDY, Some(vr_rdy));
         let powered = vdd >= MIN_VCORE;
         self.chain.set_reset(!(powered && high(PIN_HB_RST)));
 
@@ -227,8 +228,8 @@ impl ForgeAxe {
         self.psu_temp += (AMBIENT + 5.0 + PSU_K_PER_W * power - self.psu_temp) * k_board;
         {
             let mut tps = self.tps.lock();
-            tps.iout = if vdd > 0.0 { power / vdd } else { 0.0 };
-            tps.temperature = self.psu_temp + 10.0;
+            tps.set_load_current(if vdd > 0.0 { (power / vdd) as f32 } else { 0.0 });
+            tps.set_temperature((self.psu_temp + 10.0) as f32);
         }
         self.tmp_hb.lock().temperature = self.board_temp;
         self.tmp_psu.lock().temperature = self.psu_temp;
@@ -246,7 +247,7 @@ impl ForgeAxe {
 
     /// The input voltage, V.
     pub fn set_vin(&mut self, volts: f64) {
-        self.tps.lock().vin = volts;
+        self.tps.lock().set_input_voltage(volts as f32);
     }
 
     /// The board's temperature and its hottest die's, °C.
@@ -272,8 +273,11 @@ impl ForgeAxe {
     /// The regulator's input and output, V, and its output current, A.
     pub fn power(&self) -> (f64, f64, f64) {
         let tps = self.tps.lock();
-        let vout = tps.vout();
-        (tps.vin, vout, if vout > 0.0 { tps.iout } else { 0.0 })
+        (
+            f64::from(tps.input_voltage()),
+            tps.vout(),
+            f64::from(tps.output_current()),
+        )
     }
 
     /// The fans' speeds, RPM.

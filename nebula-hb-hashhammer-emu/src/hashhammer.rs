@@ -24,7 +24,7 @@ use nebula_hb_emberone_emu::{
     bm13xx::{Chain, Model},
     devices::{Shared, Tmp1075},
 };
-use nebula_hb_forgeaxe_emu::devices::{Emc2302, Shared as Pmbus, Tps53647};
+use nebula_hb_forgeaxe_emu::devices::{Emc2302, Regulator, Shared as Pmbus};
 use rp2040_rax::{Config, Event, Rp2040, devices::Peripherals};
 
 use crate::devices::{Gated, Tca9535};
@@ -50,10 +50,6 @@ const EXP_IO_ENABLE: u16 = 1 << 13;
 const EXP_BUCK_ENABLE: u16 = 1 << 14;
 const EXP_VR_RDY: u16 = 1 << 15;
 const EXP_LEDS: [u16; 4] = [1 << 3, 1 << 4, 1 << 5, 1 << 6];
-
-/// The regulator as the board's was programmed: IMAX 120 A, three phases.
-const TPS_IMAX: u8 = 0xda;
-const TPS_PHASE_COUNT: u8 = 0xe4;
 
 /// The run's slices while the module selects the board, ps: shorter than
 /// a token clock's half period.
@@ -107,11 +103,8 @@ fn diode_volts(chip: usize, celsius: f64) -> f64 {
 }
 
 /// The regulator at power-up.
-fn regulator() -> Tps53647 {
-    let mut tps = Tps53647::default();
-    tps.preset(TPS_IMAX, &[120]);
-    tps.preset(TPS_PHASE_COUNT, &[0x02]);
-    tps
+fn regulator() -> Regulator {
+    Regulator::new(0x71, 3)
 }
 
 /// The fan controller at power-up.
@@ -124,7 +117,7 @@ fn emc2301() -> Emc2302 {
 pub struct HashHammer {
     pub chip: Rp2040,
     pub chain: Chain,
-    pub tps: Pmbus<Tps53647>,
+    pub tps: Pmbus<Regulator>,
     pub fan: Pmbus<Emc2302>,
     pub tmp1075: Shared<Tmp1075>,
     pub expander: Shared<Tca9535>,
@@ -242,7 +235,7 @@ impl HashHammer {
                 self.supplied_at = Some(now);
                 self.token = false;
                 self.expander.lock().reset();
-                *self.tps.lock() = regulator();
+                self.tps.lock().power_on_reset(now);
                 *self.fan.lock() = emc2301();
             }
             (false, Some(_)) => self.supplied_at = None,
@@ -287,16 +280,16 @@ impl HashHammer {
             (e.levels(), e.driven())
         };
         let io = self.supply && driven & exp & EXP_IO_ENABLE != 0;
-        let vdd = {
+        let (vdd, vr_rdy) = {
             let mut tps = self.tps.lock();
-            tps.enabled = self.supply && driven & exp & EXP_BUCK_ENABLE != 0;
-            tps.allowed = self.supply;
-            tps.vout()
+            tps.set_enable(self.supply && driven & exp & EXP_BUCK_ENABLE != 0);
+            tps.run_to(now);
+            (tps.vout(), tps.vr_ready())
         };
         // the alerts idle high, VR_RDY high while the output is up, the
         // regulator's enable pulled down, the button up
         self.expander.lock().inputs =
-            EXP_FAN_ALERT | EXP_TEMP_ALERT | if vdd > 0.0 { EXP_VR_RDY } else { 0 };
+            EXP_FAN_ALERT | EXP_TEMP_ALERT | if vr_rdy { EXP_VR_RDY } else { 0 };
         let serial = self.supply && io && high(PIN_VLS_OE);
         let powered = io && vdd >= MIN_VCORE;
         self.chain
@@ -343,8 +336,8 @@ impl HashHammer {
         self.vrm_temp += (self.board_temp + VRM_K_PER_W * power - self.vrm_temp) * k_board;
         {
             let mut tps = self.tps.lock();
-            tps.iout = if vdd > 0.0 { power / vdd } else { 0.0 };
-            tps.temperature = self.vrm_temp;
+            tps.set_load_current(if vdd > 0.0 { (power / vdd) as f32 } else { 0.0 });
+            tps.set_temperature(self.vrm_temp as f32);
         }
         self.tmp1075.lock().temperature = AMBIENT + SENSOR_SHARE * (self.board_temp - AMBIENT);
 
@@ -385,7 +378,7 @@ impl HashHammer {
 
     /// The input voltage, V.
     pub fn set_vin(&mut self, volts: f64) {
-        self.tps.lock().vin = volts;
+        self.tps.lock().set_input_voltage(volts as f32);
     }
 
     /// The board's temperature and its hottest die's, °C.
@@ -411,8 +404,11 @@ impl HashHammer {
     /// The regulator's input and output, V, and its output current, A.
     pub fn power(&self) -> (f64, f64, f64) {
         let tps = self.tps.lock();
-        let vout = tps.vout();
-        (tps.vin, vout, if vout > 0.0 { tps.iout } else { 0.0 })
+        (
+            f64::from(tps.input_voltage()),
+            tps.vout(),
+            f64::from(tps.output_current()),
+        )
     }
 
     /// The fan's speed, RPM.

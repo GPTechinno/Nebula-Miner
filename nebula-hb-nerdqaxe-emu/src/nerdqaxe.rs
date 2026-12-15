@@ -24,7 +24,7 @@ use nebula_hb_emberone_emu::{
     bm13xx::{Chain, Model},
     devices::{Shared, Tmp1075},
 };
-use nebula_hb_forgeaxe_emu::devices::{Emc2302, Shared as Pmbus, Tps53647};
+use nebula_hb_forgeaxe_emu::devices::{Emc2302, Regulator, Shared as Pmbus};
 use rp2040_rax::{Config, Event, Rp2040, devices::Peripherals};
 
 use crate::devices::Supplied;
@@ -40,11 +40,6 @@ const PIN_LDO_EN: u32 = 13;
 const PIN_LED: u32 = 25;
 const ASIC_UART: usize = 1;
 const BOARD_I2C: usize = 1;
-
-/// The regulator at power-up: IMAX at its default, 120 A, three phases
-/// left by its CSP pins (the fourth tied to 3.3 V).
-const TPS_IMAX: u8 = 0xda;
-const TPS_PHASE_COUNT: u8 = 0xe4;
 
 /// The supply at which the chips work, V.
 const MIN_VCORE: f64 = 0.3;
@@ -72,17 +67,14 @@ const VRM_SENSOR_SHARE: f64 = 0.5;
 const PS_PER_S: f64 = 1e12;
 
 /// The regulator at power-up.
-fn regulator() -> Tps53647 {
-    let mut tps = Tps53647::default();
-    tps.preset(TPS_IMAX, &[120]);
-    tps.preset(TPS_PHASE_COUNT, &[0x02]);
-    tps
+fn regulator() -> Regulator {
+    Regulator::new(0x71, 3)
 }
 
 pub struct NerdQAxe {
     pub chip: Rp2040,
     pub chain: Chain,
-    pub tps: Pmbus<Tps53647>,
+    pub tps: Pmbus<Regulator>,
     pub fan: Pmbus<Emc2302>,
     pub tmp1075_board: Shared<Tmp1075>,
     pub tmp1075_vrm: Shared<Tmp1075>,
@@ -173,7 +165,7 @@ impl NerdQAxe {
         match (self.supply, self.supplied_at) {
             (true, None) => {
                 self.supplied_at = Some(now);
-                *self.tps.lock() = regulator();
+                self.tps.lock().power_on_reset(now);
             }
             (false, Some(_)) => self.supplied_at = None,
             _ => {}
@@ -193,14 +185,12 @@ impl NerdQAxe {
         // from the regulator
         let io = high(PIN_LDO_EN);
         let pwr_en = high(PIN_PWR_EN);
-        let vdd = {
+        let (vdd, vr_rdy) = {
             let mut tps = self.tps.lock();
-            tps.enabled = self.supply && pwr_en;
-            tps.allowed = self.supply;
-            tps.vout()
+            tps.set_enable(self.supply && pwr_en);
+            tps.run_to(now);
+            (tps.vout(), tps.vr_ready())
         };
-        // VR_RDY, pulled up, low until the output is up
-        let vr_rdy = vdd > 0.0;
         p.io.set_input(PIN_VR_RDY, Some(vr_rdy));
         // the level shifter's chip side is the chips' 1.2 V
         let serial = io;
@@ -258,8 +248,8 @@ impl NerdQAxe {
         self.vrm_temp += (self.board_temp + VRM_K_PER_W * power - self.vrm_temp) * k_board;
         {
             let mut tps = self.tps.lock();
-            tps.iout = if vdd > 0.0 { power / vdd } else { 0.0 };
-            tps.temperature = self.vrm_temp;
+            tps.set_load_current(if vdd > 0.0 { (power / vdd) as f32 } else { 0.0 });
+            tps.set_temperature(self.vrm_temp as f32);
         }
         self.tmp1075_board.lock().temperature = self.board_temp;
         self.tmp1075_vrm.lock().temperature =
@@ -277,7 +267,7 @@ impl NerdQAxe {
 
     /// The input voltage, V.
     pub fn set_vin(&mut self, volts: f64) {
-        self.tps.lock().vin = volts;
+        self.tps.lock().set_input_voltage(volts as f32);
     }
 
     /// The board's temperature and its hottest die's, °C.
@@ -303,11 +293,14 @@ impl NerdQAxe {
     /// The regulator's input and output, V, and its output current, A.
     pub fn power(&self) -> (f64, f64, f64) {
         let tps = self.tps.lock();
-        let vout = tps.vout();
         (
-            if self.supply { tps.vin } else { 0.0 },
-            vout,
-            if vout > 0.0 { tps.iout } else { 0.0 },
+            if self.supply {
+                f64::from(tps.input_voltage())
+            } else {
+                0.0
+            },
+            tps.vout(),
+            f64::from(tps.output_current()),
         )
     }
 

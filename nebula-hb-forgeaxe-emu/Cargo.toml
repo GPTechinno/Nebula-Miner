@@ -10,6 +10,7 @@ nebula-hb-emberone-emu = { path = "../nebula-hb-emberone-emu" }
 nebula-hicd = { path = "../nebula-hicd" }
 nebula-host = { path = "../nebula-host" }
 rp2350-rax = { git = "https://github.com/GPTechinno/rp2350-rax", branch = "main" }
+tps53647 = { version = "0.1.1", features = ["model"] }
 sha2 = "0.10"
 blit-ui = "0.1"
 blit-desktop = { version = "0.1", default-features = false, features = ["cpu"] }
