@@ -41,6 +41,11 @@ the workspace, `--rom` otherwise), starts its chain as the control board would (
 ticket 256, BIP 320's version mask; `--vdd`, `--freq`, `--ticket`), sends it a job every 5 s
 (`--job-ms`) and checks the header of each share it sends back.
 
+Its TPS546D24A at 0x24 is the `tps546` crate's model with the board's strap pins (VSEL, MSEL1
+and ADRSEL open, MSEL2 shorted to AGND: 1.0 V with its divider at 0.5, until the firmware sets
+it), EN/UVLO on GPIO0 (pulled down); its TMP451 at 0x49 the `tmp451` crate's model, a chip's
+diode on its remote channel; its TMP1075 at 0x4A the common crate's.
+
 The emulated chips hash on the host, a few thousand hashes per millisecond of virtual time
 (`--budget`): at a ticket of 256 a nonce takes hours, so `--easy-bits N` has them report the hashes
 with N leading zero bits instead, which real chips would not. `--trace-uart` logs the chain's

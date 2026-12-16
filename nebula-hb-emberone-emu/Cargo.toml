@@ -11,6 +11,8 @@ nebula-hicd = { path = "../nebula-hicd" }
 nebula-host = { path = "../nebula-host" }
 rp2040-rax = { git = "https://github.com/GPTechinno/rp2040-rax", branch = "main" }
 sha2 = "0.10"
+tmp451 = { version = "0.4.1", default-features = false, features = ["model"] }
+tps546 = { version = "0.2", features = ["model"] }
 blit-ui = "0.1"
 blit-desktop = { version = "0.1", default-features = false, features = ["cpu"] }
 blit-gui = "0.1"

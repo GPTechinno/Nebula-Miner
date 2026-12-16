@@ -1,11 +1,10 @@
-//! The Forge Axe's own I2C devices: the temperature sensors (two TMP102 and
-//! a TMP464), the supervisor (an SLG46826) and the boards' EEPROMs; its
-//! regulator and fan controller, and [`Shared`], which puts a device on the
-//! bus while the board reads and sets it, are the common crate's.
+//! The Forge Axe's own I2C devices: the temperature sensors (two TMP102), the
+//! supervisor (an SLG46826) and the boards' EEPROMs; its TMP464 is its
+//! crate's model, its regulator and fan controller, and [`Shared`], which
+//! puts a device on the bus while the board reads and sets it, are the common
+//! crate's.
 //!
 //! [`Shared`]: nebula_emu_common::devices::Shared
-
-use std::collections::BTreeMap;
 
 use nebula_emu_common::devices::Pointer;
 use rp2350_rax::devices::i2c::I2cDevice;
@@ -72,114 +71,6 @@ impl I2cDevice for Tmp102 {
         let reg = self.pointer.reg & 0x03;
         if self.written.len() >= 2 && reg != 0 {
             self.regs[usize::from(reg)] = u16::from_be_bytes([self.written[0], self.written[1]]);
-        }
-        self.written.clear();
-    }
-}
-
-const TMP464_OPEN_STATUS: u8 = 0x23;
-const TMP464_CONFIGURATION: u8 = 0x30;
-const TMP464_BLOCK_READ: u8 = 0x80;
-const TMP464_MANUFACTURER_ID: u8 = 0xfe;
-const TMP464_DEVICE_ID: u8 = 0xff;
-
-/// The TMP464: 16-bit registers, most significant byte first; the local
-/// temperature and the four remote diodes', 1/16 °C in bits 15 to 3. A
-/// block read from 0x80 gives the five temperatures in a row.
-pub struct Tmp464 {
-    pointer: Pointer,
-    regs: BTreeMap<u8, u16>,
-    written: Vec<u8>,
-    reading: Vec<u8>,
-    read_pos: usize,
-    /// °C.
-    pub local: f64,
-    /// Each remote diode's temperature, °C (`None`: the diode is open).
-    pub remote: [Option<f64>; 4],
-}
-
-impl Default for Tmp464 {
-    fn default() -> Self {
-        let mut regs = BTreeMap::new();
-        // every channel enabled, continuous conversion
-        regs.insert(TMP464_CONFIGURATION, 0x0f9c);
-        Tmp464 {
-            pointer: Pointer::default(),
-            regs,
-            written: Vec::new(),
-            reading: Vec::new(),
-            read_pos: 0,
-            local: 25.0,
-            remote: [None; 4],
-        }
-    }
-}
-
-impl Tmp464 {
-    fn raw(t: f64) -> u16 {
-        (((t * 16.0).round().clamp(-4096.0, 4095.0) as i16) << 3) as u16
-    }
-
-    fn temperature(&self, channel: u8) -> u16 {
-        match channel {
-            0 => Self::raw(self.local),
-            1..=4 => self.remote[usize::from(channel - 1)].map_or(0, Self::raw),
-            _ => 0,
-        }
-    }
-
-    fn value(&self, reg: u8) -> u16 {
-        match reg {
-            0x00..=0x08 => self.temperature(reg),
-            TMP464_OPEN_STATUS => self
-                .remote
-                .iter()
-                .enumerate()
-                .filter(|(_, t)| t.is_none())
-                .fold(0, |s, (i, _)| s | 1 << (8 + i)),
-            0x21 | 0x22 => 0,
-            TMP464_MANUFACTURER_ID => 0x5449,
-            TMP464_DEVICE_ID => 0x1468,
-            _ => self.regs.get(&reg).copied().unwrap_or(0),
-        }
-    }
-}
-
-impl I2cDevice for Tmp464 {
-    fn start(&mut self, read: bool) -> bool {
-        self.pointer.start(read);
-        self.written.clear();
-        if read {
-            let reg = self.pointer.reg;
-            self.reading = if reg == TMP464_BLOCK_READ {
-                (0..5)
-                    .flat_map(|c| self.temperature(c).to_be_bytes())
-                    .collect()
-            } else {
-                self.value(reg).to_be_bytes().to_vec()
-            };
-            self.read_pos = 0;
-        }
-        true
-    }
-
-    fn write(&mut self, byte: u8) -> bool {
-        if self.pointer.write(byte).is_some() {
-            self.written.push(byte);
-        }
-        true
-    }
-
-    fn read(&mut self, _ack: bool) -> u8 {
-        let b = self.reading.get(self.read_pos).copied().unwrap_or(0xff);
-        self.read_pos += 1;
-        b
-    }
-
-    fn stop(&mut self) {
-        if self.written.len() >= 2 {
-            let value = u16::from_be_bytes([self.written[0], self.written[1]]);
-            self.regs.insert(self.pointer.reg, value);
         }
         self.written.clear();
     }
@@ -328,24 +219,6 @@ mod tests {
         let out = (0..n).map(|i| dev.read(i + 1 < n)).collect();
         dev.stop();
         out
-    }
-
-    #[test]
-    fn tmp464_block_read_and_open_diodes() {
-        let mut t = Tmp464 {
-            local: 40.0,
-            remote: [Some(60.5), None, Some(70.0), Some(-1.0)],
-            ..Default::default()
-        };
-        let r = write_read(&mut t, &[TMP464_BLOCK_READ], 10);
-        let temps: Vec<i16> = r
-            .chunks(2)
-            .map(|b| i16::from_be_bytes([b[0], b[1]]) >> 3)
-            .collect();
-        assert_eq!(temps, [40 * 16, 968, 0, 70 * 16, -16]);
-        let open = write_read(&mut t, &[TMP464_OPEN_STATUS], 2);
-        assert_eq!(u16::from_be_bytes([open[0], open[1]]), 1 << 9);
-        assert_eq!(write_read(&mut t, &[TMP464_DEVICE_ID], 2), [0x14, 0x68]);
     }
 
     #[test]

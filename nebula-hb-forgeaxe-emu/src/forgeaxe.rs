@@ -17,8 +17,20 @@ use nebula_emu_common::{
     ws2812::Ws2812,
 };
 use rp2350_rax::{Config, Event, Rp2350, Variant, devices::Peripherals};
+use tmp464::{
+    Channel,
+    model::{DiodeFault, Tmp464},
+};
 
-use crate::devices::{Eeprom, Slg46826, Tmp102, Tmp464, forge_record};
+use crate::devices::{Eeprom, Slg46826, Tmp102, forge_record};
+
+/// The TMP464's remote channels, one per chip's diode.
+const DIODES: [Channel; ASIC_CNT] = [
+    Channel::Remote1,
+    Channel::Remote2,
+    Channel::Remote3,
+    Channel::Remote4,
+];
 
 pub const ASIC_CNT: usize = 4;
 
@@ -88,6 +100,8 @@ pub struct ForgeAxe {
     /// When the line from the chain is free for its next byte, ps.
     line_free: u64,
     last: u64,
+    /// The TMP464's time, ns.
+    devices_ns: u64,
     /// Keep the traffic of the chain's serial line in [`ForgeAxe::trace`].
     pub trace_uart: bool,
     /// Lines of trace since the last take.
@@ -107,7 +121,7 @@ impl ForgeAxe {
         let tps = Shared::new(Regulator::new(0x71, 3));
         let tmp_hb = Shared::new(Tmp102::default());
         let tmp_psu = Shared::new(Tmp102::default());
-        let tmp464 = Shared::new(Tmp464::default());
+        let tmp464 = Shared::new(Tmp464::new(tmp464::Model::Tmp464));
         let fans = Shared::new(Emc2302::default());
         let slg = Shared::new(Slg46826::default());
         {
@@ -141,6 +155,7 @@ impl ForgeAxe {
             last_beat: None,
             line_free: 0,
             last: 0,
+            devices_ns: 0,
             trace_uart: false,
             trace: Vec::new(),
             ring: Ws2812::default(),
@@ -235,14 +250,18 @@ impl ForgeAxe {
         self.tmp_hb.lock().temperature = self.board_temp;
         self.tmp_psu.lock().temperature = self.psu_temp;
         let mut tmp464 = self.tmp464.lock();
-        tmp464.local = self.board_temp + 2.0;
-        for (i, remote) in tmp464.remote.iter_mut().enumerate() {
+        tmp464.set_temperature(Channel::Local, (self.board_temp + 2.0) as f32);
+        for (i, &channel) in DIODES.iter().enumerate() {
             let routed = self
                 .chain
                 .register(i, ANALOG_MUX)
                 .is_some_and(|v| v & 0xf == DIODE_ROUTED);
-            *remote = routed.then_some(self.die_temp[i]);
+            tmp464.set_diode_fault(channel, (!routed).then_some(DiodeFault::Open));
+            tmp464.set_temperature(channel, self.die_temp[i] as f32);
         }
+        let ns = now / 1000;
+        tmp464.advance(ns - self.devices_ns);
+        self.devices_ns = ns;
         event
     }
 

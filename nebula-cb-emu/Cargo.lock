@@ -1575,7 +1575,20 @@ checksum = "8dbfaa67a76e2623580df07d6bb5e7956c0a4bae4b418314083a9c619bd66627"
 dependencies = [
  "manyhow",
  "proc-macro2",
- "pulldown-cmark",
+ "pulldown-cmark 0.11.3",
+ "quote",
+ "syn 1.0.109",
+]
+
+[[package]]
+name = "maybe-async-cfg2"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9df1f5459b0b8b64cccd0986c29cce07056b3351828eeee9008674aaf4e3de28"
+dependencies = [
+ "manyhow",
+ "proc-macro2",
+ "pulldown-cmark 0.13.6",
  "quote",
  "syn 1.0.109",
 ]
@@ -1713,6 +1726,8 @@ dependencies = [
  "nebula-host",
  "rp2040-rax",
  "sha2",
+ "tmp451",
+ "tps546",
 ]
 
 [[package]]
@@ -1728,6 +1743,7 @@ dependencies = [
  "nebula-host",
  "rp2350-rax",
  "sha2",
+ "tmp464",
 ]
 
 [[package]]
@@ -2464,6 +2480,17 @@ name = "pulldown-cmark"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "679341d22c78c6c649893cbd6c3278dcbe9fc4faa62fea3a9296ae2b50c14625"
+dependencies = [
+ "bitflags 2.13.2",
+ "memchr",
+ "unicase",
+]
+
+[[package]]
+name = "pulldown-cmark"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3db2be46835f013dd3f4fa7f5f7402c537787b54ebb6fe2b94bbdd7e2669bb7b"
 dependencies = [
  "bitflags 2.13.2",
  "memchr",
@@ -3229,6 +3256,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "tmp451"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8183c2efe4e326b1dbe6c669470f5e87963b19b0dbed739cbed4bd02c609dad4"
+dependencies = [
+ "i2c-target",
+ "maybe-async-cfg2",
+ "rustversion",
+]
+
+[[package]]
+name = "tmp464"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cf8f086485b9433c1520f4fd76f5c9425122282b3ba4809a1673debfb1cf345b"
+dependencies = [
+ "i2c-target",
+ "maybe-async-cfg2",
+]
+
+[[package]]
 name = "tokio"
 version = "1.54.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3296,6 +3344,19 @@ checksum = "9ff24ca405a451e191d3403e2f33b27e7833a9310dc21c07a69ab7e5a07ec5f5"
 dependencies = [
  "bitflags 2.13.2",
  "embedded-hal-async",
+ "i2c-target",
+ "pmbus-adapter",
+]
+
+[[package]]
+name = "tps546"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ccf6ab56c765fbb139a80dcac4cfaa6ae9bcf02d2688120171451646bc996cc2"
+dependencies = [
+ "bitflags 2.13.2",
+ "embedded-hal-async",
+ "heapless 0.8.0",
  "i2c-target",
  "pmbus-adapter",
 ]

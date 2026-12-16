@@ -53,8 +53,9 @@ and checks the header of each share it sends back.
   current and temperature from the board.
 - **Supervisor**: the SLG46826 at 0x08 lets the regulator on while the firmware's heartbeat (a
   rising edge on register 0x7A) came in the last 10 s, an assumed timeout.
-- **Temperatures**: the TMP102s at 0x48 (hashboard) and 0x49 (PSU); the TMP464 at 0x4A, its local
-  channel and each die once the chip's register 0x54 routes its diode out (value 2).
+- **Temperatures**: the TMP102s at 0x48 (hashboard) and 0x49 (PSU); the TMP464 at 0x4A, the
+  `tmp464` crate's model, its conversions in turn: its local channel, and each die once the
+  chip's register 0x54 routes its diode out (value 2), an open diode before.
 - **Fans**: the EMC2302 at 0x2E in direct setting mode, each fan at its drive (6000 RPM at full,
   stalled below 10 %), full speed 4 s after power-up without a write from the host; their tach
   counts.
