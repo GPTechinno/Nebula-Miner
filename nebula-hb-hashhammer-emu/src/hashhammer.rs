@@ -20,11 +20,12 @@ use std::sync::{
 };
 
 use ads1x1x::model::{Ads1x1x, Variant};
+use bm1370::model::Bm1370;
 use nebula_emu_common::{
-    bm13xx::{Chain, Model},
+    bm13xx::{self, Chain, Line, Power},
     devices::{Emc2302, Regulator, Shared, Tmp1075},
 };
-use rp2040_rax::{Config, Event, Rp2040, devices::Peripherals};
+use rp2040_rax::{Config, Event, Rp2040};
 
 use crate::devices::{Gated, Tca9535};
 
@@ -115,7 +116,7 @@ fn emc2301() -> Emc2302 {
 
 pub struct HashHammer {
     pub chip: Rp2040,
-    pub chain: Chain,
+    pub chain: Chain<Bm1370>,
     pub tps: Shared<Regulator>,
     pub fan: Shared<Emc2302>,
     pub tmp1075: Shared<Tmp1075>,
@@ -133,8 +134,8 @@ pub struct HashHammer {
     board_temp: f64,
     die_temp: [f64; ASIC_CNT],
     vrm_temp: f64,
-    /// When the line from the chain is free for its next byte, ps.
-    line_free: u64,
+    /// The chain's serial line.
+    pub line: Line,
     last: u64,
     /// Keep the traffic of the chain's serial line in [`HashHammer::trace`].
     pub trace_uart: bool,
@@ -186,7 +187,7 @@ impl HashHammer {
         }
         Ok(Self {
             chip,
-            chain: Chain::new(Model::BM1370, ASIC_CNT),
+            chain: bm13xx::chain(Bm1370, ASIC_CNT),
             tps,
             fan,
             tmp1075,
@@ -200,7 +201,7 @@ impl HashHammer {
             board_temp: AMBIENT,
             die_temp: [AMBIENT; ASIC_CNT],
             vrm_temp: AMBIENT,
-            line_free: 0,
+            line: Line::default(),
             last: 0,
             trace_uart: false,
             trace: Vec::new(),
@@ -291,18 +292,19 @@ impl HashHammer {
             EXP_FAN_ALERT | EXP_TEMP_ALERT | if vr_rdy { EXP_VR_RDY } else { 0 };
         let serial = self.supply && io && high(PIN_VLS_OE);
         let powered = io && vdd >= MIN_VCORE;
-        self.chain
-            .set_reset(!(powered && serial && high(PIN_RESETN)));
+        self.chain.set_nrst(powered && serial && high(PIN_RESETN));
 
         let trace = self.trace_uart.then_some(&mut self.trace);
-        exchange(
-            &mut p,
-            &mut self.chain,
-            serial,
-            now,
-            &mut self.line_free,
-            trace,
-        );
+        // the level shifter passes nothing while it is off
+        let uart = &mut p.uart[ASIC_UART];
+        let sent = uart.take_sent();
+        let sent = if serial { sent } else { Vec::new() };
+        let responses = self.line.exchange(&mut self.chain, now, &sent, trace);
+        if serial {
+            for (at, byte, baud) in responses {
+                uart.receive(at, byte, baud);
+            }
+        }
         drop(p);
 
         // the fan
@@ -323,7 +325,7 @@ impl HashHammer {
         };
 
         // power and heat
-        let power = self.chain.power_w(vdd);
+        let power = Power::BM1370.chain_w(&mut self.chain, vdd);
         let per_chip = power / ASIC_CNT as f64;
         let k_board = 1.0 - (-dt / BOARD_TAU_S).exp();
         let k_die = 1.0 - (-dt / DIE_TAU_S).exp();
@@ -331,6 +333,7 @@ impl HashHammer {
         for (i, t) in self.die_temp.iter_mut().enumerate() {
             let target = self.board_temp + DIE_K_PER_W * per_chip / airflow + DIE_SPREAD[i];
             *t += (target - *t) * k_die;
+            self.chain.set_die_temperature(i, *t as f32);
         }
         self.vrm_temp += (self.board_temp + VRM_K_PER_W * power - self.vrm_temp) * k_board;
         {
@@ -347,7 +350,7 @@ impl HashHammer {
                 && powered
                 && self
                     .chain
-                    .register(i, ANALOG_MUX)
+                    .read_register(i, ANALOG_MUX)
                     .is_some_and(|v| v & 0xf == DIODE_ROUTED)
         });
         // several in parallel: the lowest wins
@@ -414,53 +417,4 @@ impl HashHammer {
     pub fn fan_rpm(&self) -> f64 {
         self.fan.lock().rpm[0]
     }
-}
-
-/// The chain takes what UART1 sent while the level shifter passes it,
-/// hashes, and its responses go back to UART1 one character time apart.
-fn exchange(
-    p: &mut Peripherals,
-    chain: &mut Chain,
-    connected: bool,
-    now: u64,
-    line_free: &mut u64,
-    mut trace: Option<&mut Vec<String>>,
-) {
-    let freqs = p.freqs();
-    let uart = &mut p.uart[ASIC_UART];
-    let sent = uart.take_sent();
-    let baud = uart.baud(&freqs);
-    if !sent.is_empty() && connected {
-        let bytes: Vec<u8> = sent.iter().map(|s| s.1).collect();
-        if let Some(t) = trace.as_mut() {
-            t.push(format!("to chain at {} baud: {}", sent[0].2, hex(&bytes)));
-        }
-        chain.receive(&bytes);
-    }
-    chain.update();
-    if baud == 0 || !connected {
-        chain.tx.clear();
-        return;
-    }
-    if let Some(t) = trace.as_mut()
-        && !chain.tx.is_empty()
-    {
-        let bytes: Vec<u8> = chain.tx.iter().copied().collect();
-        t.push(format!("from chain at {baud} baud: {}", hex(&bytes)));
-    }
-    // ten bits a character
-    let char_time = 10 * 1_000_000_000_000 / u64::from(baud);
-    while let Some(b) = chain.tx.pop_front() {
-        let at = (*line_free).max(now) + char_time;
-        uart.receive(at, b, baud);
-        *line_free = at;
-    }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect::<Vec<_>>()
-        .join(" ")
 }

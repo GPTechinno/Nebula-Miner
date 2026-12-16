@@ -9,6 +9,7 @@ description = "The HashHammer 4x70 v2 with an RP2040 in its module's place, on r
 nebula-emu-common = { path = "../nebula-emu-common" }
 nebula-hicd = { path = "../nebula-hicd" }
 nebula-host = { path = "../nebula-host" }
+bm1370 = { version = "0.6", features = ["model"] }
 rp2040-rax = { git = "https://github.com/GPTechinno/rp2040-rax", branch = "main" }
 # until eldruin/ads1x1x-rs#40 is released: the ADS1115's model
 ads1x1x = { git = "https://github.com/Georges760/ads1x1x-rs", branch = "stack", features = ["model"] }

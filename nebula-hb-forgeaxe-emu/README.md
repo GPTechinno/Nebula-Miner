@@ -42,9 +42,9 @@ without a supply or a frequency, so the board uses its own (1.15 V, 600 MHz; `--
 with a ticket of 256 and BIP 320's version mask (`--ticket`), sends it a job every 5 s (`--job-ms`)
 and checks the header of each share it sends back.
 
-- **Chain**: four BM1370, `nebula-emu-common`'s chain model, at 115 200 baud, then 520 833 after
+- **Chain**: four BM1370, `bm13xx-model`'s chain with the `bm1370` crate's model, at 115 200 baud, then 520 833 after
   the firmware's `change_baudrate` (with the domain's relays and its last chip's clock output);
-  each chip's address in its nonces' byte-swapped word. The frequency ramp to 600 MHz takes about
+  each chip searching the part of the nonce space its nonce offset gives it. The frequency ramp to 600 MHz takes about
   55 s of virtual time.
 - **Supply**: the TPS53647 at 0x71, the `tps53647` crate's model through `nebula-emu-common`, three
   phases fitted: its NVM at its factory values (VR12.0), its soft start to VBOOT once `PWR_EN`

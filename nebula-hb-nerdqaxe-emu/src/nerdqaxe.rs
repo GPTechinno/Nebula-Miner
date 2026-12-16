@@ -20,11 +20,12 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+use bm1370::model::Bm1370;
 use nebula_emu_common::{
-    bm13xx::{Chain, Model},
+    bm13xx::{self, Chain, Line, Power},
     devices::{Emc2302, Regulator, Shared, Tmp1075},
 };
-use rp2040_rax::{Config, Event, Rp2040, devices::Peripherals};
+use rp2040_rax::{Config, Event, Rp2040};
 
 use crate::devices::Supplied;
 
@@ -72,7 +73,7 @@ fn regulator() -> Regulator {
 
 pub struct NerdQAxe {
     pub chip: Rp2040,
-    pub chain: Chain,
+    pub chain: Chain<Bm1370>,
     pub tps: Shared<Regulator>,
     pub fan: Shared<Emc2302>,
     pub tmp1075_board: Shared<Tmp1075>,
@@ -86,8 +87,8 @@ pub struct NerdQAxe {
     board_temp: f64,
     die_temp: [f64; ASIC_CNT],
     vrm_temp: f64,
-    /// When the line from the chain is free for its next byte, ps.
-    line_free: u64,
+    /// The chain's serial line.
+    pub line: Line,
     last: u64,
     /// Keep the traffic of the chain's serial line in [`NerdQAxe::trace`].
     pub trace_uart: bool,
@@ -138,7 +139,7 @@ impl NerdQAxe {
         }
         Ok(Self {
             chip,
-            chain: Chain::new(Model::BM1370, ASIC_CNT),
+            chain: bm13xx::chain(Bm1370, ASIC_CNT),
             tps,
             fan,
             tmp1075_board,
@@ -149,7 +150,7 @@ impl NerdQAxe {
             board_temp: AMBIENT,
             die_temp: [AMBIENT; ASIC_CNT],
             vrm_temp: AMBIENT,
-            line_free: 0,
+            line: Line::default(),
             last: 0,
             trace_uart: false,
             trace: Vec::new(),
@@ -195,20 +196,22 @@ impl NerdQAxe {
         let serial = io;
         let powered = io && vdd >= MIN_VCORE;
         let running = powered && high(PIN_RESETN);
-        self.chain.set_reset(!running);
+        self.chain.set_nrst(running);
         for (i, t) in self.die_temp.iter().enumerate() {
-            self.chain.set_die_temperature(i, Some(*t));
+            self.chain.set_die_temperature(i, *t as f32);
         }
 
         let trace = self.trace_uart.then_some(&mut self.trace);
-        exchange(
-            &mut p,
-            &mut self.chain,
-            serial,
-            now,
-            &mut self.line_free,
-            trace,
-        );
+        // the level shifter passes nothing while it is off
+        let uart = &mut p.uart[ASIC_UART];
+        let sent = uart.take_sent();
+        let sent = if serial { sent } else { Vec::new() };
+        let responses = self.line.exchange(&mut self.chain, now, &sent, trace);
+        if serial {
+            for (at, byte, baud) in responses {
+                uart.receive(at, byte, baud);
+            }
+        }
         let module_led = high(PIN_LED);
         drop(p);
 
@@ -235,7 +238,7 @@ impl NerdQAxe {
         };
 
         // power and heat
-        let power = self.chain.power_w(vdd);
+        let power = Power::BM1370.chain_w(&mut self.chain, vdd);
         let per_chip = power / ASIC_CNT as f64;
         let k_board = 1.0 - (-dt / BOARD_TAU_S).exp();
         let k_die = 1.0 - (-dt / DIE_TAU_S).exp();
@@ -307,53 +310,4 @@ impl NerdQAxe {
     pub fn fan_rpm(&self) -> [f64; 2] {
         self.fan.lock().rpm
     }
-}
-
-/// The chain takes what UART1 sent while the level shifter passes it,
-/// hashes, and its responses go back to UART1 one character time apart.
-fn exchange(
-    p: &mut Peripherals,
-    chain: &mut Chain,
-    connected: bool,
-    now: u64,
-    line_free: &mut u64,
-    mut trace: Option<&mut Vec<String>>,
-) {
-    let freqs = p.freqs();
-    let uart = &mut p.uart[ASIC_UART];
-    let sent = uart.take_sent();
-    let baud = uart.baud(&freqs);
-    if !sent.is_empty() && connected {
-        let bytes: Vec<u8> = sent.iter().map(|s| s.1).collect();
-        if let Some(t) = trace.as_mut() {
-            t.push(format!("to chain at {} baud: {}", sent[0].2, hex(&bytes)));
-        }
-        chain.receive(&bytes);
-    }
-    chain.update();
-    if baud == 0 || !connected {
-        chain.tx.clear();
-        return;
-    }
-    if let Some(t) = trace.as_mut()
-        && !chain.tx.is_empty()
-    {
-        let bytes: Vec<u8> = chain.tx.iter().copied().collect();
-        t.push(format!("from chain at {baud} baud: {}", hex(&bytes)));
-    }
-    // ten bits a character
-    let char_time = 10 * 1_000_000_000_000 / u64::from(baud);
-    while let Some(b) = chain.tx.pop_front() {
-        let at = (*line_free).max(now) + char_time;
-        uart.receive(at, b, baud);
-        *line_free = at;
-    }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect::<Vec<_>>()
-        .join(" ")
 }

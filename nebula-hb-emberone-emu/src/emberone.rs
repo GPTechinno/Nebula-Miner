@@ -10,12 +10,13 @@
 //! and their core supply within reach of its setting. Their power heats the
 //! board toward a steady temperature with a 30 s time constant.
 
+use bm1362::model::Bm1362;
 use nebula_emu_common::{
-    bm13xx::{Chain, Model},
+    bm13xx::{self, Chain, Line, Power},
     devices::{Shared, Tmp1075},
     ws2812::Ws2812,
 };
-use rp2040_rax::{Config, Event, Rp2040, devices::Peripherals};
+use rp2040_rax::{Config, Event, Rp2040};
 use tmp451::model::{Channel, Tmp451};
 use tps546::model::{Straps, Tps546};
 
@@ -64,14 +65,14 @@ fn tps546_straps() -> Straps {
 
 pub struct EmberOne {
     pub chip: Rp2040,
-    pub chain: Chain,
+    pub chain: Chain<Bm1362>,
     pub tps: Shared<Tps546>,
     pub tmp1075: Shared<Tmp1075>,
     pub tmp451: Shared<Tmp451>,
     board_temp: f64,
     chip_temp: f64,
-    /// When the line from the chain is free for its next byte, ps.
-    line_free: u64,
+    /// The chain's serial line.
+    pub line: Line,
     last: u64,
     /// The I2C devices' time, ns.
     devices_ns: u64,
@@ -106,13 +107,13 @@ impl EmberOne {
         }
         Ok(EmberOne {
             chip,
-            chain: Chain::new(Model::BM1362, ASIC_CNT),
+            chain: bm13xx::chain(Bm1362, ASIC_CNT),
             tps,
             tmp1075,
             tmp451,
             board_temp: AMBIENT,
             chip_temp: AMBIENT,
-            line_free: 0,
+            line: Line::default(),
             last: 0,
             devices_ns: 0,
             trace_uart: false,
@@ -144,14 +145,18 @@ impl EmberOne {
         };
         let vcore = vdd / ASIC_CNT as f64;
         let powered = high(PIN_IO_PWR_EN) && vcore >= MIN_VCORE;
-        self.chain.set_reset(!(powered && high(PIN_RESETN)));
+        self.chain.set_nrst(powered && high(PIN_RESETN));
 
         let trace = self.trace_uart.then_some(&mut self.trace);
-        exchange(&mut p, &mut self.chain, now, &mut self.line_free, trace);
+        let uart = &mut p.uart[ASIC_UART];
+        let sent = uart.take_sent();
+        for (at, byte, baud) in self.line.exchange(&mut self.chain, now, &sent, trace) {
+            uart.receive(at, byte, baud);
+        }
         drop(p);
 
         // power and heat
-        let power = self.chain.power_w(vcore);
+        let power = Power::BM1362.chain_w(&mut self.chain, vcore);
         let k = 1.0 - (-dt / TAU_S).exp();
         self.board_temp += (AMBIENT + BOARD_K_PER_W * power - self.board_temp) * k;
         self.chip_temp += (AMBIENT + CHIP_K_PER_W * power - self.chip_temp) * k;
@@ -192,52 +197,4 @@ impl EmberOne {
             f64::from(tps.output_current()),
         )
     }
-}
-
-/// The chain takes what UART1 sent, hashes, and its responses go back to
-/// UART1 one character time apart.
-fn exchange(
-    p: &mut Peripherals,
-    chain: &mut Chain,
-    now: u64,
-    line_free: &mut u64,
-    mut trace: Option<&mut Vec<String>>,
-) {
-    let freqs = p.freqs();
-    let uart = &mut p.uart[ASIC_UART];
-    let sent = uart.take_sent();
-    let baud = uart.baud(&freqs);
-    if !sent.is_empty() {
-        let bytes: Vec<u8> = sent.iter().map(|s| s.1).collect();
-        if let Some(t) = trace.as_mut() {
-            t.push(format!("to chain at {} baud: {}", sent[0].2, hex(&bytes)));
-        }
-        chain.receive(&bytes);
-    }
-    chain.update();
-    if baud == 0 {
-        chain.tx.clear();
-        return;
-    }
-    if let Some(t) = trace.as_mut()
-        && !chain.tx.is_empty()
-    {
-        let bytes: Vec<u8> = chain.tx.iter().copied().collect();
-        t.push(format!("from chain at {baud} baud: {}", hex(&bytes)));
-    }
-    // ten bits a character
-    let char_time = 10 * 1_000_000_000_000 / u64::from(baud);
-    while let Some(b) = chain.tx.pop_front() {
-        let at = (*line_free).max(now) + char_time;
-        uart.receive(at, b, baud);
-        *line_free = at;
-    }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect::<Vec<_>>()
-        .join(" ")
 }

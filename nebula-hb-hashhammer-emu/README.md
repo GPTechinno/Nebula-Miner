@@ -43,7 +43,7 @@ switching every board's 12 V.
   clock SR_DAT (GPIO14) into the board-select flip-flop; the board's I2C devices answer while both
   hold. The emulation runs in 25 µs slices while the module selects the board, so the switches
   follow the token as the firmware clocks it.
-- **Chain**: four BM1370, `nebula-emu-common`'s chain model, behind the level shifter that VLS_OE
+- **Chain**: four BM1370, `bm13xx-model`'s chain with the `bm1370` crate's model, behind the level shifter that VLS_OE
   (GPIO11) enables with the chips' I/O supplies on, their reset on GPIO10; 115 200 baud, then
   520 833 after the firmware's `change_baudrate()`. The frequency ramp to 600 MHz takes about 55 s
   of virtual time.

@@ -86,8 +86,8 @@ impl Rig {
             let mut board = ForgeAxe::new(&elf, 0xF0A6_E000_0000_0000 + b as u64)?;
             board.chip.set_fast(o.fast);
             board.trace_uart = o.trace_uart;
-            board.chain.easy_bits = o.easy_bits;
-            board.chain.hash_budget = o.budget;
+            board.chain.set_easy_bits(o.easy_bits);
+            board.line.hash_budget = o.budget;
             slots.push(Slot {
                 board,
                 session: Session::new(o.config),
@@ -225,15 +225,15 @@ impl Rig {
             .iter()
             .enumerate()
             .map(|(b, slot)| {
-                let chain = &slot.board.chain;
+                let chain = slot.board.chain.stats();
                 let (board_t, die_t) = slot.board.temperatures();
                 let (vin, vout, iout) = slot.board.power();
                 format!(
                     "board {b}: {} jobs sent, {} taken by the chips, {} hashes, {} nonces found, {} valid share(s), {} invalid, best difficulty {:.3e}, by chip {:?}, {:.2} V in, {:.3} V {:.1} A out, {:.1} °C board {:.1} °C hottest die, fans {:.0} {:.0} RPM, heartbeat {}, ring {} {:?}, LEDs {:?}, {:.1} MIPS",
                     slot.host.jobs_sent,
-                    chain.jobs_received,
+                    chain.jobs,
                     chain.hashes,
-                    chain.nonces_found,
+                    chain.nonces,
                     slot.host.valid,
                     slot.host.invalid,
                     slot.host.best,

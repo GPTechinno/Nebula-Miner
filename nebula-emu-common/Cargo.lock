@@ -261,6 +261,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "bm13xx-model"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c0448588a00398ff10eeec49612a520dec27bb2fa40cfe5a667a4a6abf21961f"
+dependencies = [
+ "bm13xx-protocol",
+ "sha2",
+]
+
+[[package]]
+name = "bm13xx-protocol"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca6a5d3236a148f497be10ccdde53a64f403e6c6159d6a855c0e74453fb70950"
+dependencies = [
+ "crc",
+ "derive_more",
+ "heapless 0.9.4",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -471,6 +492,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "crc"
+version = "3.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5eb8a2a1cd12ab0d987a5d5e825195d372001a4094a0376319d5a0ad71c1ba0d"
+dependencies = [
+ "crc-catalog",
+]
+
+[[package]]
+name = "crc-catalog"
+version = "2.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "217698eaf96b4a3f0bc4f3662aaa55bdf913cd54d7204591faa790070c6d0853"
+
+[[package]]
 name = "crc32fast"
 version = "1.5.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -576,6 +612,27 @@ name = "deranged"
 version = "0.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
+
+[[package]]
+name = "derive_more"
+version = "2.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d751e9e49156b02b44f9c1815bcb94b984cdcc4396ecc32521c739452808b134"
+dependencies = [
+ "derive_more-impl",
+]
+
+[[package]]
+name = "derive_more-impl"
+version = "2.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "799a97264921d8623a957f6c3b9011f3b5492f557bbb7a5a19b7fa6d06ba8dcb"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "rustc_version",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "digest"
@@ -903,6 +960,16 @@ name = "heapless"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0bfb9eb618601c89945a70e254898da93b13be0388091d42117462b265bb3fad"
+dependencies = [
+ "hash32",
+ "stable_deref_trait",
+]
+
+[[package]]
+name = "heapless"
+version = "0.9.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "411fdef4df93751117bd9ef8caa0e7f99c65dafec5bd84313eb8e2fdd75e32f2"
 dependencies = [
  "hash32",
  "stable_deref_trait",
@@ -1351,11 +1418,11 @@ dependencies = [
  "blit-gui-widget",
  "blit-text-parley",
  "blit-ui",
+ "bm13xx-model",
  "defmt-decoder",
  "goblin",
  "i2c-target",
  "png",
- "sha2",
  "tps53647",
 ]
 
@@ -1850,7 +1917,7 @@ checksum = "84abb4c5159c555afe8a668d0785b4c1804815fe09b9bf9f1fe44f2489a78729"
 dependencies = [
  "bitflags 2.13.2",
  "embedded-hal-async",
- "heapless",
+ "heapless 0.8.0",
  "smbus-adapter",
 ]
 
@@ -2256,7 +2323,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7ba1c0f7d9a1b8ddaa7b4451d8047b59c34abca29503325475d7cb72e7fca6ea"
 dependencies = [
  "embedded-hal-async",
- "heapless",
+ "heapless 0.8.0",
 ]
 
 [[package]]

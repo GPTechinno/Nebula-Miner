@@ -9,6 +9,7 @@ description = "The NerdQAxe++ with a Pico in its display module's place, on rp20
 nebula-emu-common = { path = "../nebula-emu-common" }
 nebula-hicd = { path = "../nebula-hicd" }
 nebula-host = { path = "../nebula-host" }
+bm1370 = { version = "0.6", features = ["model"] }
 rp2040-rax = { git = "https://github.com/GPTechinno/rp2040-rax", branch = "main" }
 sha2 = "0.10"
 blit-ui = "0.1"

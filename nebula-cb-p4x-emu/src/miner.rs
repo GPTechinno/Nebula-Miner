@@ -116,8 +116,8 @@ impl Miner {
         }
         for board in &mut boards {
             board.set_fast(o.fast);
-            board.chain_mut().easy_bits = o.easy_bits;
-            board.chain_mut().hash_budget = o.budget;
+            board.set_easy_bits(o.easy_bits);
+            board.set_hash_budget(o.budget);
         }
         let plugs = plugs(boards.len());
         let devices: Vec<Box<dyn Device>> = boards.iter().map(Hashboard::port).collect();

@@ -395,13 +395,13 @@ fn main() -> Result<(), String> {
         usb.naks
     );
     for (b, board) in miner.boards.iter().enumerate() {
-        let c = board.chain();
+        let c = board.chain_stats();
         println!(
             "hashboard {b}, {}: {} jobs taken by the chips, {} hashes, {} nonces found",
             board.name(),
-            c.jobs_received,
+            c.jobs,
             c.hashes,
-            c.nonces_found
+            c.nonces
         );
     }
     if let Some(s) = miner.pool() {

@@ -41,7 +41,7 @@ switching every board's 12 V.
 
 - **Pico**: powered by its USB, its 3.3 V the board's 3.3 V rail, so the fan controller and the
   sensors answer whenever it runs; the bus's pull-ups up.
-- **Chain**: four BM1370, `nebula-emu-common`'s chain model, behind the level shifter whose chip
+- **Chain**: four BM1370, `bm13xx-model`'s chain with the `bm1370` crate's model, behind the level shifter whose chip
   side is the chips' 1.2 V: no traffic and the chips in reset without LDO_EN (GPIO13), held in
   reset by RESET (GPIO10) or without their core supply; 115 200 baud, then 520 833 after the
   firmware's `change_baudrate()`. The frequency ramp to 600 MHz takes about 55 s of virtual time.

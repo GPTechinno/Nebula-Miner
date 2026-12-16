@@ -11,12 +11,13 @@
 //! The chips' power heats the board and the dies toward a steady
 //! temperature that the fans' airflow lowers.
 
+use bm1370::model::Bm1370;
 use nebula_emu_common::{
-    bm13xx::{Chain, Model},
+    bm13xx::{self, Chain, Line, Power},
     devices::{Emc2302, Regulator, Shared},
     ws2812::Ws2812,
 };
-use rp2350_rax::{Config, Event, Rp2350, Variant, devices::Peripherals};
+use rp2350_rax::{Config, Event, Rp2350, Variant};
 use tmp464::{
     Channel,
     model::{DiodeFault, Tmp464},
@@ -85,7 +86,7 @@ pub struct Leds {
 
 pub struct ForgeAxe {
     pub chip: Rp2350,
-    pub chain: Chain,
+    pub chain: Chain<Bm1370>,
     pub tps: Shared<Regulator>,
     pub tmp_hb: Shared<Tmp102>,
     pub tmp_psu: Shared<Tmp102>,
@@ -97,8 +98,8 @@ pub struct ForgeAxe {
     psu_temp: f64,
     /// When the supervisor last saw a heartbeat, ps.
     last_beat: Option<u64>,
-    /// When the line from the chain is free for its next byte, ps.
-    line_free: u64,
+    /// The chain's serial line.
+    pub line: Line,
     last: u64,
     /// The TMP464's time, ns.
     devices_ns: u64,
@@ -142,7 +143,7 @@ impl ForgeAxe {
         }
         Ok(ForgeAxe {
             chip,
-            chain: Chain::new(Model::BM1370, ASIC_CNT),
+            chain: bm13xx::chain(Bm1370, ASIC_CNT),
             tps,
             tmp_hb,
             tmp_psu,
@@ -153,7 +154,7 @@ impl ForgeAxe {
             die_temp: [AMBIENT; ASIC_CNT],
             psu_temp: AMBIENT,
             last_beat: None,
-            line_free: 0,
+            line: Line::default(),
             last: 0,
             devices_ns: 0,
             trace_uart: false,
@@ -204,10 +205,14 @@ impl ForgeAxe {
         };
         p.io.set_input(PIN_VR_RDY, Some(vr_rdy));
         let powered = vdd >= MIN_VCORE;
-        self.chain.set_reset(!(powered && high(PIN_HB_RST)));
+        self.chain.set_nrst(powered && high(PIN_HB_RST));
 
         let trace = self.trace_uart.then_some(&mut self.trace);
-        exchange(&mut p, &mut self.chain, now, &mut self.line_free, trace);
+        let uart = &mut p.uart[ASIC_UART];
+        let sent = uart.take_sent();
+        for (at, byte, baud) in self.line.exchange(&mut self.chain, now, &sent, trace) {
+            uart.receive(at, byte, baud);
+        }
         drop(p);
 
         // the fans
@@ -232,7 +237,7 @@ impl ForgeAxe {
         };
 
         // power and heat
-        let power = self.chain.power_w(vdd);
+        let power = Power::BM1370.chain_w(&mut self.chain, vdd);
         let per_chip = power / ASIC_CNT as f64;
         let k_board = 1.0 - (-dt / BOARD_TAU_S).exp();
         let k_die = 1.0 - (-dt / DIE_TAU_S).exp();
@@ -240,6 +245,7 @@ impl ForgeAxe {
         for (i, t) in self.die_temp.iter_mut().enumerate() {
             let target = self.board_temp + DIE_K_PER_W * per_chip / airflow + DIE_SPREAD[i];
             *t += (target - *t) * k_die;
+            self.chain.set_die_temperature(i, *t as f32);
         }
         self.psu_temp += (AMBIENT + 5.0 + PSU_K_PER_W * power - self.psu_temp) * k_board;
         {
@@ -254,7 +260,7 @@ impl ForgeAxe {
         for (i, &channel) in DIODES.iter().enumerate() {
             let routed = self
                 .chain
-                .register(i, ANALOG_MUX)
+                .read_register(i, ANALOG_MUX)
                 .is_some_and(|v| v & 0xf == DIODE_ROUTED);
             tmp464.set_diode_fault(channel, (!routed).then_some(DiodeFault::Open));
             tmp464.set_temperature(channel, self.die_temp[i] as f32);
@@ -311,52 +317,4 @@ impl ForgeAxe {
         self.last_beat
             .is_some_and(|t| now.saturating_sub(t) < HEARTBEAT_TIMEOUT)
     }
-}
-
-/// The chain takes what UART1 sent, hashes, and its responses go back to
-/// UART1 one character time apart.
-fn exchange(
-    p: &mut Peripherals,
-    chain: &mut Chain,
-    now: u64,
-    line_free: &mut u64,
-    mut trace: Option<&mut Vec<String>>,
-) {
-    let freqs = p.freqs();
-    let uart = &mut p.uart[ASIC_UART];
-    let sent = uart.take_sent();
-    let baud = uart.baud(&freqs);
-    if !sent.is_empty() {
-        let bytes: Vec<u8> = sent.iter().map(|s| s.1).collect();
-        if let Some(t) = trace.as_mut() {
-            t.push(format!("to chain at {} baud: {}", sent[0].2, hex(&bytes)));
-        }
-        chain.receive(&bytes);
-    }
-    chain.update();
-    if baud == 0 {
-        chain.tx.clear();
-        return;
-    }
-    if let Some(t) = trace.as_mut()
-        && !chain.tx.is_empty()
-    {
-        let bytes: Vec<u8> = chain.tx.iter().copied().collect();
-        t.push(format!("from chain at {baud} baud: {}", hex(&bytes)));
-    }
-    // ten bits a character
-    let char_time = 10 * 1_000_000_000_000 / u64::from(baud);
-    while let Some(b) = chain.tx.pop_front() {
-        let at = (*line_free).max(now) + char_time;
-        uart.receive(at, b, baud);
-        *line_free = at;
-    }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect::<Vec<_>>()
-        .join(" ")
 }

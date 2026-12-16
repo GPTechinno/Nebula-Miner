@@ -9,6 +9,7 @@ description = "The emberOne/00 hashboard on rp2040-rax: its chain of BM1362, reg
 nebula-emu-common = { path = "../nebula-emu-common" }
 nebula-hicd = { path = "../nebula-hicd" }
 nebula-host = { path = "../nebula-host" }
+bm1362 = { version = "0.6", features = ["model"] }
 rp2040-rax = { git = "https://github.com/GPTechinno/rp2040-rax", branch = "main" }
 sha2 = "0.10"
 tmp451 = { version = "0.4.1", default-features = false, features = ["model"] }

@@ -1,4 +1,4 @@
-//! What the emulators share: the BM13xx chain model ([`bm13xx`]), the I2C
+//! What the emulators share: the BM13xx chains on `bm13xx-model` ([`bm13xx`]), the I2C
 //! devices several hashboards carry and what a board's own devices are built
 //! on ([`devices`]), an SK6812 read from its pin ([`ws2812`]), a firmware's
 //! defmt logs ([`logs`]), real-time pacing ([`pace`]), and what the windows

@@ -1,6 +1,6 @@
 //! What a window shows of a HashHammer, taken from the board as it runs.
 
-use nebula_emu_common::view::HashRate;
+use nebula_emu_common::{bm13xx, view::HashRate};
 
 use crate::hashhammer::{ASIC_CNT, HashHammer, Pins};
 
@@ -47,10 +47,11 @@ pub struct Viewer {
 impl Viewer {
     pub fn view(&mut self, board: &HashHammer) -> BoardView {
         let chain = &board.chain;
-        let emulated = self.rate.update(board.chip.now(), chain.hashes);
+        let stats = chain.stats();
+        let emulated = self.rate.update(board.chip.now(), stats.hashes);
         let (vin, vdd, idd) = board.power();
         let (board_temp, _) = board.temperatures();
-        let hashing = chain.hashing();
+        let hashing = bm13xx::hashing(chain);
         BoardView {
             pins: board.pins(),
             supply: board.supply,
@@ -62,11 +63,15 @@ impl Viewer {
             vrm_temp: board.vrm_temperature(),
             fan_rpm: board.fan_rpm(),
             hashing,
-            freq_mhz: chain.frequency_mhz(),
-            nominal: if hashing { chain.hashrate() } else { 0.0 },
-            jobs: chain.jobs_received,
-            hashes: chain.hashes,
-            nonces: chain.nonces_found,
+            freq_mhz: bm13xx::frequency_mhz(chain),
+            nominal: if hashing {
+                bm13xx::hashrate(chain)
+            } else {
+                0.0
+            },
+            jobs: stats.jobs,
+            hashes: stats.hashes,
+            nonces: stats.nonces,
             emulated,
             stopped: None,
         }

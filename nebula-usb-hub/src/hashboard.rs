@@ -5,7 +5,7 @@
 //! with its USB driven by the control board's host; and what a window shows
 //! of each.
 
-use nebula_emu_common::bm13xx::Chain;
+use nebula_emu_common::bm13xx::Stats;
 use nebula_hb_emberone_emu::{emberone::EmberOne, view as emberone_view};
 use nebula_hb_forgeaxe_emu::{forgeaxe::ForgeAxe, view as forgeaxe_view};
 use nebula_hb_hashhammer_emu::{hashhammer::HashHammer, view as hashhammer_view};
@@ -62,21 +62,34 @@ impl Hashboard {
         }
     }
 
-    pub fn chain(&self) -> &Chain {
+    /// What its chain did since it was made.
+    pub fn chain_stats(&self) -> Stats {
         match self {
-            Self::EmberOne(b) => &b.chain,
-            Self::ForgeAxe(b) => &b.chain,
-            Self::HashHammer(b) => &b.chain,
-            Self::NerdQAxe(b) => &b.chain,
+            Self::EmberOne(b) => b.chain.stats(),
+            Self::ForgeAxe(b) => b.chain.stats(),
+            Self::HashHammer(b) => b.chain.stats(),
+            Self::NerdQAxe(b) => b.chain.stats(),
         }
     }
 
-    pub fn chain_mut(&mut self) -> &mut Chain {
+    /// Its chips return every hash with `bits` leading zero bits or more
+    /// (`None`: those their ticket mask asks).
+    pub fn set_easy_bits(&mut self, bits: Option<u32>) {
         match self {
-            Self::EmberOne(b) => &mut b.chain,
-            Self::ForgeAxe(b) => &mut b.chain,
-            Self::HashHammer(b) => &mut b.chain,
-            Self::NerdQAxe(b) => &mut b.chain,
+            Self::EmberOne(b) => b.chain.set_easy_bits(bits),
+            Self::ForgeAxe(b) => b.chain.set_easy_bits(bits),
+            Self::HashHammer(b) => b.chain.set_easy_bits(bits),
+            Self::NerdQAxe(b) => b.chain.set_easy_bits(bits),
+        }
+    }
+
+    /// The hashes the host computes for its chips at each exchange.
+    pub fn set_hash_budget(&mut self, hashes: u64) {
+        match self {
+            Self::EmberOne(b) => b.line.hash_budget = hashes,
+            Self::ForgeAxe(b) => b.line.hash_budget = hashes,
+            Self::HashHammer(b) => b.line.hash_budget = hashes,
+            Self::NerdQAxe(b) => b.line.hash_budget = hashes,
         }
     }
 
