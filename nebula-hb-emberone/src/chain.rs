@@ -210,8 +210,8 @@ async fn power_on(hw: &mut Hw, vdd_mv: u16) -> Result<(), ChainError> {
     hw.resetn.set_low();
     hw.io_pwr_en.set_high();
     Timer::after(VDDIO_SETTLE).await;
-    hw.pwr_en.set_high();
     hw.psu.on(vdd_mv).await.map_err(|_| ChainError::Power)?;
+    hw.pwr_en.set_high();
     let deadline = Instant::now() + VDD_TIMEOUT;
     loop {
         Timer::after_millis(20).await;

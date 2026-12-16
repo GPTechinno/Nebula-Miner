@@ -18,6 +18,9 @@ const DEVICE_ID: [u8; 6] = [0x54, 0x49, 0x54, 0x6D, 0x24, 0x41];
 /// OPERATION: on, and off.
 const ON: u8 = 0x80;
 const OFF: u8 = 0x00;
+/// VOUT_SCALE_LOOP for the chain's voltage: the reference DAC reaches 0.75 V,
+/// so up to 6 V out, where its pins leave it at 0.5 (up to 1.4 V).
+const SCALE_LOOP: f32 = 0.125;
 
 pub type Error = <BoardI2c as embedded_hal_async::i2c::ErrorType>::Error;
 
@@ -60,12 +63,16 @@ impl Psu {
         Ok(())
     }
 
-    /// Sets the output to `mv`, its limit 10 % above, and turns it on.
+    /// Sets the output to `mv` within 10 % below and above, and turns it on;
+    /// called while EN/UVLO is low: the divider is taken only while the
+    /// converter is off.
     pub async fn on(&mut self, mv: u16) -> Result<(), Error> {
         let volts = f32::from(mv) / 1000.0;
         self.tps.clear_faults().await?;
+        self.tps.set_vout_scale_loop(SCALE_LOOP).await?;
         self.tps.set_vout_max(volts * 1.1).await?;
         self.tps.set_vout_command(volts).await?;
+        self.tps.set_vout_min(volts * 0.9).await?;
         self.tps.set_operation(Operation::from_raw(ON)).await
     }
 
