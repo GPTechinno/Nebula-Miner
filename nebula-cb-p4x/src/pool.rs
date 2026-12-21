@@ -189,7 +189,8 @@ async fn session(stack: Stack<'static>, rx: &mut [u8], tx: &mut [u8]) -> Result<
                         prev_hash.reverse();
                         let _ = JOBS.try_send(MiningJob {
                             job_id: text(&job.job_id),
-                            extranonce2: heapless::Vec::from_slice(&job.extranonce2).unwrap_or_default(),
+                            extranonce2: heapless::Vec::from_slice(&job.extranonce2)
+                                .unwrap_or_default(),
                             version: h.version as u32,
                             prev_hash,
                             merkle_root: h.merkle_root,

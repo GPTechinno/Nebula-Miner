@@ -26,9 +26,12 @@ mod usb;
 mod work;
 
 use defmt::{info, unwrap, warn};
+#[cfg(feature = "log-rtt")]
+use defmt_rtt as _;
 use embassy_executor::Spawner;
 use embassy_net::{Runner, Stack, StackResources};
 use embassy_time::{Duration, Timer};
+use esp_backtrace as _;
 use esp_hal::{
     Async,
     clock::CpuClock,
@@ -43,12 +46,9 @@ use esp_hal::{
     timer::timg::TimerGroup,
     usb::otg::{Usb, embassy_usb_host},
 };
-use static_cell::StaticCell;
-use esp_backtrace as _;
-#[cfg(feature = "log-rtt")]
-use defmt_rtt as _;
 #[cfg(feature = "log-uart")]
 use esp_println as _;
+use static_cell::StaticCell;
 
 #[cfg(not(any(feature = "log-rtt", feature = "log-uart")))]
 compile_error!("one of the features `log-rtt` and `log-uart` must be enabled");
