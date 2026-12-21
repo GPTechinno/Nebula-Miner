@@ -5,7 +5,7 @@ edition = "2024"
 license = "GPL-3.0-or-later"
 
 [dependencies]
-postcard-rpc = { git = "https://github.com/jamesmunns/postcard-rpc", rev = "2469ebc614108ac2ab68d923d50c8da4c9f3e91d" }
+postcard-rpc = { git = "https://github.com/jamesmunns/postcard-rpc", rev = "f194b927d736ee6f142f52b187dc106ced6c55bb" }
 postcard-schema = { version = "0.2.6", features = ["derive"] }
 serde = { version = "1.0", features = ["derive"], default-features = false }
 defmt = { version = "1.2", optional = true }

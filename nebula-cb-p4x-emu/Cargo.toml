@@ -8,7 +8,7 @@ description = "The Nebula control board on an M5Stack CoreP4X emulated, in a win
 [dependencies]
 # the ESP32-P4, by path while its USB OTG host exists only here; by git from
 # its `main` once pushed
-esp32p4-rax = { git = "https://github.com/GPTechinno/esp32p4-rax", rev = "a776c015381099528158a7303a21416e48117318" }
+esp32p4-rax = { git = "https://github.com/GPTechinno/esp32p4-rax", rev = "bf600f8d3158d0d54a704aa94a14a3ad0a4dd83c" }
 # the network around the board: a router with DHCP, DNS and NAT to the host's sockets
 emu-net = { git = "https://github.com/GPTechinno/emu-net", branch = "main" }
 nebula-emu-common = { path = "../nebula-emu-common" }

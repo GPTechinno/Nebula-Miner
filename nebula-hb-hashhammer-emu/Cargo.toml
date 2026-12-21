@@ -13,7 +13,7 @@ bm1370 = { version = "0.6", features = ["model"] }
 rp2040-rax = { git = "https://github.com/GPTechinno/rp2040-rax", branch = "main" }
 # until eldruin/ads1x1x-rs#40 is released: the ADS1115's model
 ads1x1x = { git = "https://github.com/Georges760/ads1x1x-rs", branch = "stack", features = ["model"] }
-sha2 = "0.10"
+sha2 = "0.11"
 blit-ui = "0.1"
 blit-desktop = { version = "0.1", default-features = false, features = ["cpu"] }
 blit-gui = "0.1"

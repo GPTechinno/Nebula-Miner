@@ -14,7 +14,7 @@ blit-cpu = { version = "0.1", default-features = false }
 blit-widget = { version = "0.1", default-features = false }
 # the screen's clock, on the PC
 embassy-time = { version = "0.5", features = ["std"] }
-embassy-sync = "0.8"
+embassy-sync = "0.9"
 critical-section = { version = "1.2", features = ["std"] }
 heapless = "0.9"
 png = "0.18"

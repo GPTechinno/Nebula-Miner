@@ -8,8 +8,8 @@ use defmt::{info, warn};
 use embassy_futures::select::select;
 use embassy_net::{
     Stack,
-    dns::{DnsQueryType, IpAddr},
     tcp::TcpSocket,
+    wire::{DnsType, IpAddr},
 };
 use embassy_time::{Duration, Timer};
 use heapless::String;
@@ -62,7 +62,7 @@ async fn session(stack: Stack<'static>, rx: &mut [u8], tx: &mut [u8]) -> Result<
         Ok(ip) => IpAddr::V4(ip),
         Err(_) => {
             let addrs = stack
-                .dns_query(POOL_HOST, DnsQueryType::A)
+                .dns_query(POOL_HOST, DnsType::A)
                 .await
                 .map_err(|_| Error::Dns)?;
             *addrs.first().ok_or(Error::Dns)?
@@ -129,6 +129,8 @@ async fn session(stack: Stack<'static>, rx: &mut [u8], tx: &mut [u8]) -> Result<
                         info!("pool: difficulty {}", d);
                         DIFFICULTY.lock(|c| c.set(d));
                     }
+                    // never sent: no difficulty is suggested
+                    Message::DifficultySuggestion { .. } => {}
                     Message::Work { clean_jobs } => {
                         work_difficulty = DIFFICULTY.lock(|d| d.get());
                         if clean_jobs {
