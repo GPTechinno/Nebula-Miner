@@ -97,6 +97,7 @@ checksum = "5304e53726dbe5f93141535e102ed97b5bf4714fbecefdda8f9fb98d7fdaff0e"
 dependencies = [
  "bitcoin-consensus-encoding",
  "bitcoin-internals 0.6.0",
+ "hex-conservative",
 ]
 
 [[package]]
@@ -475,6 +476,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "71958f69fb2de856c5dd51ac9377e986ca1aa5919f931bf5395a807277f889a0"
 dependencies = [
  "thiserror",
+]
+
+[[package]]
+name = "defmt-rtt"
+version = "1.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "214e79c85b13a733762150567c988c580cbf1ecdc07805a0478fe8ca2c8380c7"
+dependencies = [
+ "critical-section",
+ "defmt 1.2.0",
 ]
 
 [[package]]
@@ -1458,6 +1469,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
+name = "hex-conservative"
+version = "1.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "271e0d19bcb473b6675739a2b536076b24a082316cb5199ad918edce10c599e8"
+dependencies = [
+ "arrayvec",
+]
+
+[[package]]
 name = "hybrid-array"
 version = "0.4.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1687,6 +1707,7 @@ dependencies = [
  "blit-ui",
  "blit-widget",
  "defmt 1.2.0",
+ "defmt-rtt",
  "embassy-executor",
  "embassy-futures",
  "embassy-net",
@@ -2224,9 +2245,9 @@ dependencies = [
 
 [[package]]
 name = "stratum-v1"
-version = "0.5.0"
+version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d1f45f8803df98b8ddd8cc0e416682fa5cbf44a55799dd513bfd75433fff01c6"
+checksum = "299d5d1261362791820053fb0d0bfb6001d6bd3266d7191193b231af0349127a"
 dependencies = [
  "bitcoin_hashes",
  "defmt 1.2.0",

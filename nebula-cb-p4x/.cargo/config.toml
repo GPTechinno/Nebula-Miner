@@ -1,7 +1,6 @@
 [target.riscv32imafc-unknown-none-elf]
-# the image goes over the USB-C port (the USB Serial/JTAG before the firmware takes it as
-# its host port); the logs come out of UART0
-runner = "espflash flash --chip esp32p4"
+# the image and the RTT log go through the ESP32-P4's USB JTAG, on the programming USB-C port
+runner = "probe-rs run --chip esp32p4"
 rustflags = ["-C", "link-arg=-Tlinkall.x", "-C", "link-arg=-Tdefmt.x", "-C", "force-frame-pointers"]
 
 [build]

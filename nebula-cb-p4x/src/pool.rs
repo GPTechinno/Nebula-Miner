@@ -52,6 +52,17 @@ impl From<stratum_v1::Error> for Error {
     }
 }
 
+/// The Stratum client: a pool paying many addresses in its coinbase sends job
+/// notifications of several KiB, so its line buffer is large and the client
+/// lives on the heap.
+type StratumClient<'a> = Client<TcpSocket<'a>, { 16 * 1024 }, 512>;
+
+/// A client on the heap, built in a frame of its own.
+#[inline(never)]
+fn new_client(socket: TcpSocket<'_>) -> alloc::boxed::Box<StratumClient<'_>> {
+    alloc::boxed::Box::new(Client::new(socket))
+}
+
 fn text<const N: usize>(s: &str) -> String<N> {
     let mut out = String::new();
     let _ = out.push_str(&s[..s.len().min(N)]);
@@ -81,7 +92,7 @@ async fn session(stack: Stack<'static>, rx: &mut [u8], tx: &mut [u8]) -> Result<
         .map_err(|_| Error::Connect)?;
     status::set_pool(PoolState::Subscribing);
 
-    let mut client = Client::<_, 1480, 512>::new(socket);
+    let mut client = new_client(socket);
     // the boards roll the versions, the extranonce2 is rolled here
     client.enable_software_rolling(false, true, false);
     client
@@ -106,11 +117,11 @@ async fn session(stack: Stack<'static>, rx: &mut [u8], tx: &mut [u8]) -> Result<
                 busy = true;
                 match msg {
                     Message::Configured => {
-                        client.send_connect(Some(text(CLIENT_NAME))).await?;
+                        client.send_connect(Some(CLIENT_NAME.into())).await?;
                     }
                     Message::Connected => {
                         client
-                            .send_authorize(text(POOL_USER), text(POOL_PASS))
+                            .send_authorize(POOL_USER.into(), POOL_PASS.into())
                             .await?;
                     }
                     Message::Authorized => {
@@ -136,6 +147,8 @@ async fn session(stack: Stack<'static>, rx: &mut [u8], tx: &mut [u8]) -> Result<
                         DIFFICULTY.lock(|c| c.set(d));
                         status::set_difficulty(d);
                     }
+                    // never sent: no difficulty is suggested
+                    Message::DifficultySuggestion { .. } => {}
                     Message::Work { clean_jobs } => {
                         status::job_received();
                         work_difficulty = DIFFICULTY.lock(|d| d.get());
@@ -158,8 +171,8 @@ async fn session(stack: Stack<'static>, rx: &mut [u8], tx: &mut [u8]) -> Result<
                 busy = true;
                 client
                     .send_submit(stratum_v1::Share {
-                        job_id: text(&share.job_id),
-                        extranonce2: share.extranonce2,
+                        job_id: share.job_id.as_str().into(),
+                        extranonce2: share.extranonce2.to_vec(),
                         ntime: share.ntime,
                         nonce: share.nonce,
                         version_bits: Some(share.version_bits),
@@ -175,8 +188,8 @@ async fn session(stack: Stack<'static>, rx: &mut [u8], tx: &mut [u8]) -> Result<
                         let mut prev_hash = h.prev_blockhash;
                         prev_hash.reverse();
                         let _ = JOBS.try_send(MiningJob {
-                            job_id: job.job_id,
-                            extranonce2: job.extranonce2,
+                            job_id: text(&job.job_id),
+                            extranonce2: heapless::Vec::from_slice(&job.extranonce2).unwrap_or_default(),
                             version: h.version as u32,
                             prev_hash,
                             merkle_root: h.merkle_root,

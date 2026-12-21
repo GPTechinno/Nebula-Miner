@@ -1,8 +1,9 @@
 //! Nebula control board firmware, on an M5Stack CoreP4X (ESP32-P4):
 //! hashboards running the Nebula hashboard firmware on its USB-C host port
 //! (the full-speed OTG), directly or behind a hub, mining for a Stratum V1
-//! pool over its Ethernet port. The logs come out of UART0 (TX on GPIO37);
-//! its screen shows a dashboard of the miner.
+//! pool over its Ethernet port. The logs go over RTT, read through the
+//! ESP32-P4's USB JTAG on the programming USB-C port (UART0 with the feature
+//! `log-uart`); its screen shows a dashboard of the miner.
 //!
 //! The miner's tasks run on the main thread; the screen's on a thread of
 //! lower priority, which gets the CPU only when they leave it.
@@ -43,7 +44,18 @@ use esp_hal::{
     usb::otg::{Usb, embassy_usb_host},
 };
 use static_cell::StaticCell;
-use {esp_backtrace as _, esp_println as _};
+use esp_backtrace as _;
+#[cfg(feature = "log-rtt")]
+use defmt_rtt as _;
+#[cfg(feature = "log-uart")]
+use esp_println as _;
+
+#[cfg(not(any(feature = "log-rtt", feature = "log-uart")))]
+compile_error!("one of the features `log-rtt` and `log-uart` must be enabled");
+#[cfg(all(feature = "log-rtt", feature = "log-uart"))]
+compile_error!("the features `log-rtt` and `log-uart` exclude each other");
+
+defmt::timestamp!("{=u64:ms}", embassy_time::Instant::now().as_millis());
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
@@ -77,8 +89,9 @@ async fn net_status_task(stack: Stack<'static>) -> ! {
     }
 }
 
-/// Puts the full-speed OTG on the first full-speed PHY, the USB-C port's
-/// GPIO24 and GPIO25 (the USB Serial/JTAG then on the second), their pads at
+/// Puts the full-speed OTG on the first full-speed PHY, the USB-C host port's
+/// GPIO24 and GPIO25 (the USB Serial/JTAG then on the second, the programming
+/// port's GPIO26 and GPIO27, as the board's eFuse has them), their pads at
 /// their strongest drive.
 fn otg_on_usb_c() {
     // SAFETY: registers no driver of this firmware touches

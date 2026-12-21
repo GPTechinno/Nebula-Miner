@@ -24,7 +24,7 @@ emu target *args:
     case "{{ target }}" in
         cb-p4x)
             (cd nebula-hb-emberone && cargo build --release)
-            (cd nebula-cb-p4x && CARGO_TARGET_DIR=target/emu POOL_HOST=10.0.2.2 POOL_PORT=3333 cargo build --release)
+            (cd nebula-cb-p4x && CARGO_TARGET_DIR=target/emu POOL_HOST=10.0.2.2 POOL_PORT=3333 cargo build --release --no-default-features --features log-uart)
             cd nebula-cb-p4x-emu
             cargo run --release -- --hb-rom ../../upstream/pico-bootrom-rp2040/release/b2.elf {{ args }} \
                 ../nebula-cb-p4x/target/emu/riscv32imafc-unknown-none-elf/release/nebula-cb-p4x \

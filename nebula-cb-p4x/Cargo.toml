@@ -5,6 +5,13 @@ edition = "2024"
 license = "GPL-3.0-or-later"
 description = "Nebula control board firmware (M5Stack CoreP4X, ESP32-P4): hashboards over USB, a Stratum V1 pool over Ethernet, a dashboard on its screen"
 
+[features]
+default = ["log-rtt"]
+# the defmt log over RTT, read by probe-rs through the ESP32-P4's USB JTAG
+log-rtt = ["dep:defmt-rtt"]
+# the defmt log on UART0 (TX on GPIO37), which the emulator reads
+log-uart = ["dep:esp-println"]
+
 [dependencies]
 # the screen's dashboard: BLIT built without std (`blit-ui` is the crate `blit`)
 blit-ui = "0.1"
@@ -29,14 +36,16 @@ esp-bootloader-esp-idf = { version = "0.7", features = ["esp32p4", "defmt"] }
 esp-hal = { version = "1.3", features = ["esp32p4", "defmt", "unstable", "embassy-time-05"] }
 # the registers esp-hal leaves alone: the full-speed PHYs' assignment
 esp32p4 = "0.5"
-# the log on UART0 (TX on GPIO37): the USB-C port, the USB Serial/JTAG's, becomes the USB host
-esp-println = { version = "0.19", default-features = false, features = ["esp32p4", "defmt-espflash", "uart"] }
+# the log on UART0 (feature `log-uart`)
+esp-println = { version = "0.19", default-features = false, features = ["esp32p4", "defmt-espflash", "uart"], optional = true }
+# the log over RTT (feature `log-rtt`)
+defmt-rtt = { version = "1", optional = true }
 esp-rtos = { version = "0.5", features = ["esp32p4", "embassy", "defmt"] }
 heapless = "0.9"
 nebula-hicd = { path = "../nebula-hicd", features = ["defmt"] }
 nebula-host = { path = "../nebula-host", features = ["defmt"] }
 static_cell = "2.1.1"
-stratum-v1 = { version = "0.5.0", features = ["defmt"] }
+stratum-v1 = { version = "0.7.0", features = ["defmt", "alloc"] }
 
 [build-dependencies]
 # renders the screen's glyphs
