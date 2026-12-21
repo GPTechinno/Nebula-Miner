@@ -28,17 +28,19 @@ endpoints per board, compatible with poststation).
 
 The flake's shell (`nix develop`, or direnv's `use flake`) has all of it: stable Rust from
 `rust-toolchain.toml` with the `thumbv6m-none-eabi`, `thumbv8m.main-none-eabihf`, `thumbv7em-none-eabihf` and
-`riscv32imafc-unknown-none-elf` targets, probe-rs,
-picotool and just for the firmware; for the emulators' windows
+`riscv32imafc-unknown-none-elf` targets, probe-rs
+and just for the firmware; for the emulators' windows
 ([BLIT](https://github.com/nicoburniske/blit) 0.1 from crates.io), the Wayland and fontconfig
 libraries they open and the DejaVu fonts they embed at build time (`NEBULA_EMU_FONT`,
 `NEBULA_EMU_FONT_MONO`). Each crate builds from its own directory.
 
 ```sh
-cd nebula-hb-emberone && cargo build --release    # then: cargo run --release (picotool, USB boot)
-cd nebula-hb-forgeaxe && cargo build --release    # the same, the RP2350 in its USB boot loader
+cd nebula-hb-emberone && cargo build --release    # then: cargo run --release (probe-rs, an SWD probe)
+cd nebula-hb-forgeaxe && cargo build --release    # the same, on the RP2350's SWD
 cd nebula-hb-hashhammer && cargo build --release  # the same, on a Pico
-cd nebula-cb && POOL_USER=<address>.<worker> cargo build --release    # cargo run: probe-rs
+cd nebula-hb-nerdqaxe && cargo build --release    # the same, on a Pico
+cd nebula-cb && POOL_USER=<address>.<worker> cargo build --release    # cargo run: probe-rs, the ST-LINK
+cd nebula-cb-p4x && POOL_USER=<address>.<worker> cargo build --release    # cargo run: probe-rs, the ESP32-P4's USB JTAG
 ```
 
 `nebula-cb` takes its pool from the environment at build time: `POOL_HOST` (default

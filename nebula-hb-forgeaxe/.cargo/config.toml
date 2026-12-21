@@ -1,8 +1,6 @@
 [target.'cfg(all(target_arch = "arm", target_os = "none"))']
-# with an SWD probe:
-# runner = "probe-rs run --chip RP235x"
-# with the RP2350 in its USB boot loader:
-runner = "picotool load -u -v -x -t elf"
+# the image and the RTT log through an SWD probe (a Pico running debugprobe, for example)
+runner = "probe-rs run --chip RP235x"
 
 [build]
 target = "thumbv8m.main-none-eabihf"

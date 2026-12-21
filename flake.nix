@@ -42,11 +42,9 @@
           default = pkgs.mkShell {
             packages = [
               rust
-              # the control boards' firmware: the NUCLEO on its ST-LINK, the CoreP4X on its ESP32-P4's
-              # USB JTAG (`cargo run` in nebula-cb and nebula-cb-p4x), their logs over RTT
+              # every firmware and its RTT log (`cargo run`): the NUCLEO on its ST-LINK, the CoreP4X on
+              # its ESP32-P4's USB JTAG, the hashboards' RP2040 and RP2350 on an SWD probe
               pkgs.probe-rs-tools
-              # the hashboard's firmware through the RP2040's USB boot loader
-              pkgs.picotool
               pkgs.just
               pkgs.pkg-config
             ]
