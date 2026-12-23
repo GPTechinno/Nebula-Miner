@@ -74,9 +74,10 @@ pub const HEARTBEAT_PERIOD: Duration = Duration::from_secs(5);
 /// The chain is stopped above these temperatures, in hundredths of °C.
 pub const MAX_DIE_TEMP: i16 = 85_00;
 pub const MAX_BOARD_TEMP: i16 = 75_00;
-/// The fans keep the hottest board reading at this temperature, in
-/// hundredths of °C.
-pub const FAN_TARGET: i16 = 47_00;
+/// The fan keeps the hottest hashboard reading and the hottest die under
+/// these temperatures, in hundredths of °C.
+pub const FAN_TARGET_BOARD: i16 = 47_00;
+pub const FAN_TARGET_DIE: i16 = 70_00;
 /// The fans run at full speed from these temperatures on, in hundredths of
 /// °C.
 pub const FAN_FULL_DIE: i16 = 75_00;

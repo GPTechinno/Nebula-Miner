@@ -1,6 +1,6 @@
 //! The cooling task: every second it reads the board's temperatures into
-//! the status, sets the two fans (an EMC2302, `emc230x`) from the hottest
-//! board reading, and flags an overheat that stops the chain.
+//! the status, sets the fan (an EMC2302, `emc230x`) from the hottest board
+//! reading and the hottest die, and flags an overheat that stops the chain.
 
 use embassy_rp::{gpio::Output, watchdog::Watchdog};
 use embassy_time::Ticker;
@@ -11,8 +11,8 @@ use tmp464::{AsyncTMP464, Channel, Temperature};
 use crate::{
     board::{
         ASIC_CNT, COOLING_PERIOD, EMC2302, FAN, FAN_FULL_BOARD, FAN_FULL_DIE, FAN_MIN_PCT,
-        FAN_STOPPED_READS, FAN_STOPPED_RPM, FAN_TARGET, MAX_BOARD_TEMP, MAX_DIE_TEMP, TMP464,
-        WATCHDOG,
+        FAN_STOPPED_READS, FAN_STOPPED_RPM, FAN_TARGET_BOARD, FAN_TARGET_DIE, MAX_BOARD_TEMP,
+        MAX_DIE_TEMP, TMP464, WATCHDOG,
     },
     bus::{self, BoardI2c, BusMutex},
     status,
@@ -73,9 +73,8 @@ impl Fans {
         self.dev.as_mut()?.rpm(FanSelect(fan)).await.ok()
     }
 
-    /// The duty for the hottest board reading, °C/100.
-    fn regulate(&mut self, hottest: i16, dt_s: i32) -> u8 {
-        let err = i32::from(hottest) - i32::from(FAN_TARGET);
+    /// The duty for how far the furthest reading is over its target, °C/100.
+    fn regulate(&mut self, err: i32, dt_s: i32) -> u8 {
         let floor = i32::from(FAN_MIN_PCT);
         // the integral alone spans the floor to full speed
         self.integral =
@@ -148,7 +147,9 @@ pub async fn cooling_task(
         if hottest_die.is_some() {
             status::die_seen();
         }
-        let hottest_board = [board, local].into_iter().flatten().max();
+        let hashboard = [board, local].into_iter().flatten().max();
+        // the limits hold for the supply's board too
+        let hottest_board = hashboard.max(psu);
         status::update(|s| {
             s.temp_left = board;
             s.temp_right = local;
@@ -194,9 +195,11 @@ pub async fn cooling_task(
             let full = status::overheat()
                 || hottest_die.is_some_and(|t| t >= FAN_FULL_DIE)
                 || hottest_board.is_some_and(|t| t >= FAN_FULL_BOARD);
-            let pct = match hottest_board {
+            let over = |t: Option<i16>, target| t.map(|t| i32::from(t) - i32::from(target));
+            let err = over(hashboard, FAN_TARGET_BOARD).max(over(hottest_die, FAN_TARGET_DIE));
+            let pct = match err {
                 _ if full => 100,
-                Some(t) => fans.regulate(t, COOLING_PERIOD.as_secs() as i32),
+                Some(err) => fans.regulate(err, COOLING_PERIOD.as_secs() as i32),
                 // no reading: keep the duty
                 None => fans.duty,
             };
