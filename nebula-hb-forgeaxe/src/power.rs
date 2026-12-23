@@ -10,8 +10,8 @@ use tps53647::{ADDRESSES, DEVICE_CODE, Tps53647, VidTable};
 
 use crate::{
     board::{
-        OT_FAULT_C, OT_WARN_C, PHASES, TPS53647, VIN_OV_FAULT_V, VOUT_MAX_MV, VOUT_PARK_MV,
-        VR_RDY_TIMEOUT,
+        EFFICIENCY_PCT, OT_FAULT_C, OT_WARN_C, PHASES, TPS53647, VIN_OV_FAULT_V, VOUT_MAX_MV,
+        VOUT_PARK_MV, VR_RDY_TIMEOUT,
     },
     bus::{self, BoardI2c, BusMutex},
     supervisor,
@@ -28,6 +28,10 @@ pub struct Reading {
     pub vin_mv: u32,
     pub vout_mv: u32,
     pub iout_ma: u32,
+    /// What it takes from its input.
+    pub power_mw: u32,
+    /// Its highest current, 0 if it does not tell.
+    pub imax_ma: u32,
 }
 
 pub struct Psu {
@@ -36,6 +40,7 @@ pub struct Psu {
     vr_rdy: Input<'static>,
     /// Set up: VID table checked, phases and limits written.
     ready: bool,
+    imax_ma: u32,
 }
 
 /// The regulator at `addr` on `bus`.
@@ -80,6 +85,7 @@ impl Psu {
             pwr_en,
             vr_rdy,
             ready: false,
+            imax_ma: 0,
         }
     }
 
@@ -107,8 +113,13 @@ impl Psu {
         self.tps.set_vin_ov_fault_limit(VIN_OV_FAULT_V).await?;
         self.tps.set_vout(VOUT_PARK_MV).await?;
         self.tps.clear_faults().await?;
+        self.imax_ma = u32::from(self.tps.get_imax().await.unwrap_or(0)) * 1000;
         self.ready = true;
-        defmt::info!("TPS53647 at {=u8:#04x} set up", self.tps.addr());
+        defmt::info!(
+            "TPS53647 at {=u8:#04x} set up, {=u32} mA at most",
+            self.tps.addr(),
+            self.imax_ma
+        );
         supervisor::start();
         Ok(())
     }
@@ -135,6 +146,19 @@ impl Psu {
         }
         // the output starts at VBOOT and stays there until a voltage is
         // written with it on
+        let set = self.set(mv).await?;
+        defmt::info!(
+            "VDD {=u16} mV, VR_RDY {=bool}, status {}",
+            set,
+            self.vr_rdy.is_high(),
+            defmt::Debug2Format(&self.tps.get_status_word().await)
+        );
+        Ok(set)
+    }
+
+    /// Sets the output, on, to `mv`, and waits for it to get there; returns
+    /// the voltage set.
+    pub async fn set(&mut self, mv: u16) -> Result<u16, Error> {
         let set = self.tps.set_vout(mv.min(VOUT_MAX_MV)).await?;
         let deadline = Instant::now() + VOUT_TIMEOUT;
         loop {
@@ -142,12 +166,6 @@ impl Psu {
             let vout = self.tps.read_vout().await?;
             // within 5 %
             if u32::from(vout.abs_diff(set)) * 20 <= u32::from(set) {
-                defmt::info!("VDD {=u16} mV", vout);
-                defmt::info!(
-                    "VR_RDY {=bool}, status {}",
-                    self.vr_rdy.is_high(),
-                    defmt::Debug2Format(&self.tps.get_status_word().await)
-                );
                 return Ok(set);
             }
             if Instant::now() >= deadline {
@@ -174,10 +192,15 @@ impl Psu {
         let vin = self.tps.read_vin().await?;
         let vout = self.tps.read_vout().await?;
         let iout = self.tps.read_iout().await?;
+        let vout_mv = u32::from(vout);
+        let iout_ma = (iout.max(0.0) * 1000.0) as u32;
+        let out_mw = (u64::from(vout_mv) * u64::from(iout_ma) / 1000) as u32;
         Ok(Reading {
             vin_mv: (vin.max(0.0) * 1000.0) as u32,
-            vout_mv: u32::from(vout),
-            iout_ma: (iout.max(0.0) * 1000.0) as u32,
+            vout_mv,
+            iout_ma,
+            power_mw: out_mw * 100 / EFFICIENCY_PCT,
+            imax_ma: self.imax_ma,
         })
     }
 }

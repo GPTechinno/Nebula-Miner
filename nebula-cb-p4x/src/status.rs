@@ -42,6 +42,8 @@ pub enum BoardState {
     Attached,
     /// Its chain being powered and set up.
     Starting,
+    /// It diagnoses itself.
+    Diagnosing,
     Hashing,
     /// Its chain did not start; another try comes later.
     Failed(ChainFault),

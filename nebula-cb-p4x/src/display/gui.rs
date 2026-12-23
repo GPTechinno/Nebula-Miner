@@ -254,6 +254,7 @@ fn board_badge(state: BoardState) -> (String, Color) {
     let (label, color) = match state {
         BoardState::Attached => ("FOUND", CYAN),
         BoardState::Starting => ("STARTING", AMBER),
+        BoardState::Diagnosing => ("DIAGNOSIS", CYAN),
         BoardState::Hashing => ("HASHING", GREEN),
         BoardState::Failed(ChainFault::Power) => ("NO POWER", RED),
         BoardState::Failed(ChainFault::NoChip) => ("NO CHIP", RED),

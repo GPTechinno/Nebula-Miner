@@ -5,10 +5,13 @@ use core::sync::atomic::{Ordering, compiler_fence};
 use embassy_rp::{peripherals::USB, usb};
 use embassy_sync::blocking_mutex::raw::ThreadModeRawMutex;
 use embassy_time::{Duration, with_timeout};
+use nebula_diag::Plan;
 use nebula_hicd::{
-    ChainConfig, ENDPOINT_LIST, GetInfoEndpoint, GetStatusEndpoint, GetUniqueIdEndpoint, Info, Job,
-    JobTopic, RebootToPicoBoot, StartChainEndpoint, StartResult, Status, StopChainEndpoint,
-    TOPICS_IN_LIST, TOPICS_OUT_LIST,
+    ChainConfig, DiagConfig, DiagError, DiagResult, DiagStatus, ENDPOINT_LIST, Envelope,
+    GetDiagEndpoint, GetEnvelopeEndpoint, GetInfoEndpoint, GetPointEndpoint, GetStatusEndpoint,
+    GetUniqueIdEndpoint, Info, Job, JobTopic, PointResult, PowerResult, PowerTarget,
+    RebootToPicoBoot, SetPowerEndpoint, StartChainEndpoint, StartDiagEndpoint, StartResult, Status,
+    StopChainEndpoint, TOPICS_IN_LIST, TOPICS_OUT_LIST,
 };
 use postcard_rpc::{
     define_dispatch,
@@ -24,9 +27,9 @@ use postcard_rpc::{
 use static_cell::ConstStaticCell;
 
 use crate::{
-    board::{ASIC, ASIC_CNT, BOARD},
+    board::{ASIC, ASIC_CNT, BOARD, DIAG_STEPS, ENVELOPE},
     chain::{self, Command},
-    status,
+    diag, status,
 };
 
 /// How long the chain has to stop before the boot loader takes over.
@@ -70,6 +73,11 @@ define_dispatch! {
         | StartChainEndpoint    | async     | start_chain   |
         | StopChainEndpoint     | async     | stop_chain    |
         | GetStatusEndpoint     | blocking  | status        |
+        | GetEnvelopeEndpoint   | blocking  | envelope      |
+        | StartDiagEndpoint     | blocking  | start_diag    |
+        | GetDiagEndpoint       | blocking  | diag_status   |
+        | GetPointEndpoint      | blocking  | point         |
+        | SetPowerEndpoint      | blocking  | set_power     |
     };
     topics_in: {
         list: TOPICS_IN_LIST;
@@ -130,6 +138,33 @@ async fn stop_chain(_ctx: &mut Context, _header: VarHeader, _arg: ()) {
 
 fn status(_ctx: &mut Context, _header: VarHeader, _arg: ()) -> Status {
     status::get()
+}
+
+fn envelope(_ctx: &mut Context, _header: VarHeader, _arg: ()) -> Envelope {
+    ENVELOPE
+}
+
+fn start_diag(_ctx: &mut Context, _header: VarHeader, config: DiagConfig) -> DiagResult {
+    let plan = Plan::new(&ENVELOPE, &DIAG_STEPS, &config)?;
+    if chain::busy() || chain::COMMANDS.is_full() {
+        return Err(DiagError::Busy);
+    }
+    diag::asked();
+    chain::COMMANDS
+        .try_send(Command::Diagnose(plan))
+        .map_err(|_| DiagError::Busy)
+}
+
+fn diag_status(_ctx: &mut Context, _header: VarHeader, _arg: ()) -> DiagStatus {
+    diag::status()
+}
+
+fn point(_ctx: &mut Context, _header: VarHeader, n: u8) -> PointResult {
+    diag::point(n)
+}
+
+fn set_power(_ctx: &mut Context, _header: VarHeader, target: PowerTarget) -> PowerResult {
+    diag::set_power(target)
 }
 
 fn job(_ctx: &mut Context, _header: VarHeader, job: Job, _sender: &Sender<AppTx>) {

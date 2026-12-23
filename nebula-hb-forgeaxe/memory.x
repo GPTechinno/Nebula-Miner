@@ -1,6 +1,7 @@
 MEMORY {
-    /* the control board's 16 MiB QSPI flash */
-    FLASH : ORIGIN = 0x10000000, LENGTH = 16384K
+    /* the control board's 16 MiB QSPI flash, less the 64 KiB at its end
+       where the board keeps its diagnoses (src/flash.rs) */
+    FLASH : ORIGIN = 0x10000000, LENGTH = 16320K
     /* SRAM0-7, striped */
     RAM : ORIGIN = 0x20000000, LENGTH = 512K
     /* SRAM8 and SRAM9, not striped */

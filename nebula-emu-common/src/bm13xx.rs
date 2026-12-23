@@ -78,7 +78,7 @@ impl Line {
 }
 
 /// What a chip draws: hashing at `nominal_mhz` across `nominal_v`, and
-/// powered without work, W.
+/// powered without work, W. The difference goes with its hash clocks.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Power {
     pub hashing_w: f64,
@@ -94,16 +94,16 @@ impl Power {
         nominal_mhz: 525.0,
         nominal_v: 0.35,
     };
-    /// 18.4 W at 600 MHz and 1.15 V: 15 J/TH.
+    /// 16.2 W at 600 MHz and 1.15 V: 13.2 J/TH.
     pub const BM1370: Power = Power {
-        hashing_w: 18.4,
-        idle_w: 2.0,
+        hashing_w: 16.2,
+        idle_w: 1.5,
         nominal_mhz: 600.0,
         nominal_v: 1.15,
     };
 
     /// What the chips of `chain` draw with `vcore` across each, W: nothing in
-    /// reset, in proportion to its hash clocks for a chip with work.
+    /// reset.
     pub fn chain_w<M: Model>(&self, chain: &mut Chain<M>, vcore: f64) -> f64 {
         if chain.in_reset() {
             return 0.0;
@@ -112,11 +112,12 @@ impl Power {
         let nominal_rate = self.nominal_mhz * 1e6 * chain.model().small_core_count() as f64;
         (0..chain.len())
             .map(|i| {
-                if chain.hashing(i) {
-                    self.hashing_w * v2 * chain.chip_hashrate(i) as f64 / nominal_rate
+                let rate = if chain.hashing(i) {
+                    chain.chip_hashrate(i) as f64 / nominal_rate
                 } else {
-                    self.idle_w * v2
-                }
+                    0.0
+                };
+                (self.idle_w + (self.hashing_w - self.idle_w) * rate) * v2
             })
             .sum()
     }

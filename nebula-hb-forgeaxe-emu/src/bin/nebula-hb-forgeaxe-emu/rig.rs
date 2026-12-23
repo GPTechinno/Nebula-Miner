@@ -5,14 +5,17 @@
 //! The jobs come from a test template: each one a new merkle root, so that no
 //! two boards nor two jobs hash the same headers.
 
-use std::collections::{BTreeMap, HashMap};
+use std::{
+    collections::{BTreeMap, HashMap},
+    path::PathBuf,
+};
 
 use nebula_emu_common::{logs::Logs, view::LedState};
 use nebula_hb_forgeaxe_emu::{
     forgeaxe::ForgeAxe,
     view::{BoardView, Viewer},
 };
-use nebula_hicd::Job;
+use nebula_hicd::{DiagConfig, DiagState, DiagStatus, Job, Point};
 use nebula_host::{
     link::MAX_FRAME,
     session::{Event, Session},
@@ -36,6 +39,12 @@ pub struct HostView {
     /// Valid shares by the chip that found them, from the first of the
     /// chain (`None`: the board did not tell).
     pub by_chip: BTreeMap<Option<u8>, u64>,
+    /// The board's diagnosis, running or kept.
+    pub diag: Option<DiagStatus>,
+    /// The points it keeps.
+    pub points: Vec<Point>,
+    /// The power it was last given, mW.
+    pub power_mw: Option<u32>,
 }
 
 /// A board and the control board's side of it.
@@ -47,6 +56,13 @@ struct Slot {
     jobs: HashMap<u32, Job>,
     next_job_ms: Option<u64>,
     host: HostView,
+    /// The diagnosis to ask for, once.
+    diag: Option<DiagConfig>,
+    /// The next of the powers to give, and when.
+    next_power: usize,
+    next_power_ms: Option<u64>,
+    /// Where what its flash keeps goes.
+    flash: Option<PathBuf>,
 }
 
 pub struct Rig {
@@ -54,6 +70,9 @@ pub struct Rig {
     /// Nonces at the ticket difficulty, or with the easy leading zero bits.
     threshold: f64,
     job_ms: u64,
+    powers: Vec<u32>,
+    power_ms: u64,
+    stop_ms: Option<u64>,
     ms: u64,
 }
 
@@ -83,10 +102,21 @@ impl Rig {
         let elf = std::fs::read(&o.elf).map_err(|e| format!("{}: {e}", o.elf))?;
         let mut slots = Vec::new();
         for b in 0..o.boards {
-            let mut board = ForgeAxe::new(&elf, 0xF0A6_E000_0000_0000 + b as u64)?;
+            let flash = o.flash.as_ref().map(|f| match b {
+                0 => PathBuf::from(f),
+                _ => PathBuf::from(format!("{f}.{b}")),
+            });
+            let kept = match &flash {
+                Some(f) if f.exists() => {
+                    std::fs::read(f).map_err(|e| format!("{}: {e}", f.display()))?
+                }
+                _ => Vec::new(),
+            };
+            let mut board = ForgeAxe::with_kept(&elf, 0xF0A6_E000_0000_0000 + b as u64, kept)?;
             board.chip.set_fast(o.fast);
             board.trace_uart = o.trace_uart;
             board.chain.set_easy_bits(o.easy_bits);
+            board.chain.model().set_aged(o.aged_mv as f64);
             board.line.hash_budget = o.budget;
             slots.push(Slot {
                 board,
@@ -96,6 +126,10 @@ impl Rig {
                 jobs: HashMap::new(),
                 next_job_ms: None,
                 host: HostView::default(),
+                diag: o.diag,
+                next_power: 0,
+                next_power_ms: None,
+                flash,
             });
         }
         Ok(Self {
@@ -107,6 +141,9 @@ impl Rig {
                 None => f64::from(o.config.ticket_difficulty),
             },
             job_ms: o.job_ms,
+            powers: o.powers.clone(),
+            power_ms: o.power_ms,
+            stop_ms: o.stop_ms,
             ms: 0,
         })
     }
@@ -146,8 +183,11 @@ impl Rig {
             if !host.configured() || !host.ports.first().is_some_and(|port| port.vendor) {
                 continue;
             }
+            // the session keeps a few events only: taken after each frame
+            let mut events = Vec::new();
             for frame in host.take_frames(0) {
                 slot.session.handle(&frame, now_ms);
+                events.extend(std::iter::from_fn(|| slot.session.next_event()));
             }
             // a new job now and then
             if slot.session.running() && slot.next_job_ms.is_some_and(|at| now_ms >= at) {
@@ -158,11 +198,27 @@ impl Rig {
                 slot.host.jobs_sent += 1;
                 slot.next_job_ms = Some(now_ms + self.job_ms);
             }
+            // the powers, one after another
+            if slot.session.running()
+                && slot.next_power_ms.is_none_or(|at| now_ms >= at)
+                && let Some(&mw) = self.powers.get(slot.next_power)
+                && slot.session.set_power(Some(mw))
+            {
+                out.push(format!("{t:>10.3} ms  [{b}] {mw} mW allowed"));
+                slot.host.power_mw = Some(mw);
+                slot.next_power += 1;
+                slot.next_power_ms = Some(now_ms + self.power_ms);
+            }
+            if self.stop_ms == Some(now_ms) {
+                out.push(format!("{t:>10.3} ms  [{b}] stop asked"));
+                slot.session.stop();
+            }
             while let Some(len) = slot.session.poll_transmit(now_ms, &mut buf) {
                 host.send_frame(0, &buf[..len]);
             }
             drop(p);
-            while let Some(event) = slot.session.next_event() {
+            events.extend(std::iter::from_fn(|| slot.session.next_event()));
+            for event in events {
                 let host = &mut slot.host;
                 match event {
                     Event::Share(s) => {
@@ -190,12 +246,13 @@ impl Rig {
                         slot.next_job_ms = Some(now_ms);
                     }
                     Event::Status(s) => out.push(format!(
-                        "{t:>10.3} ms  [{b}] status: hashing {} {} MHz, VIN {} mV VDD {} mV {} mA, temps {:?} {:?} {:?}, jobs {} nonces {} dropped {}",
+                        "{t:>10.3} ms  [{b}] status: hashing {} {} MHz, VIN {} mV VDD {} mV {} mA, {:?} mW, temps {:?} {:?} {:?}, jobs {} nonces {} dropped {}",
                         s.hashing,
                         s.freq_mhz,
                         s.vin_mv,
                         s.vdd_mv,
                         s.idd_ma,
+                        s.power_mw,
                         s.temp_left,
                         s.temp_right,
                         s.temp_asic,
@@ -203,6 +260,30 @@ impl Rig {
                         s.nonces,
                         s.rx_dropped
                     )),
+                    Event::Points(n) => {
+                        out.push(format!("{t:>10.3} ms  [{b}] {n} point(s)"));
+                        for p in &slot.session.points {
+                            out.push(format!(
+                                "{:>4} MHz {:>4} mV: {:>6.2} W {:>7.1} GH/s {:>5.2} J/TH, {} ppm wrong, die {:.1} °C, fan {} %",
+                                p.setting.freq_mhz,
+                                p.setting.vdd_mv,
+                                f64::from(p.power_mw) / 1e3,
+                                p.hashrate_ghs,
+                                f64::from(p.power_mw) / f64::from(p.hashrate_ghs),
+                                p.errors_ppm,
+                                f64::from(p.die_temp) / 100.0,
+                                p.fan_pct
+                            ));
+                        }
+                        if let Some(config) = slot.diag.take() {
+                            slot.session.diagnose(config);
+                        } else if slot.session.diag.is_some_and(|d| d.state != DiagState::None)
+                            && let Some(f) = &slot.flash
+                        {
+                            std::fs::write(f, slot.board.kept())
+                                .map_err(|e| format!("{}: {e}", f.display()))?;
+                        }
+                    }
                     other => out.push(format!("{t:>10.3} ms  [{b}] {other:?}")),
                 }
             }
@@ -215,7 +296,14 @@ impl Rig {
     pub fn views(&mut self) -> Vec<(BoardView, HostView)> {
         self.slots
             .iter_mut()
-            .map(|s| (s.viewer.view(&s.board), s.host.clone()))
+            .map(|s| {
+                let host = HostView {
+                    diag: s.session.diag,
+                    points: s.session.points.to_vec(),
+                    ..s.host.clone()
+                };
+                (s.viewer.view(&s.board), host)
+            })
             .collect()
     }
 

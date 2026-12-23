@@ -20,6 +20,7 @@ use nebula_emu_common::gui::{
 use nebula_emu_common::pace::Pace;
 use nebula_hb_forgeaxe_emu::gui::board_card;
 use nebula_hb_forgeaxe_emu::view::BoardView;
+use nebula_hicd::{DiagState, DiagStatus};
 
 use crate::Options;
 use crate::rig::{HostView, Rig};
@@ -188,6 +189,42 @@ fn grid(boards: usize) -> (usize, f32) {
     }
 }
 
+/// What the board says of its diagnosis, and the power it was given.
+fn diag_notes(h: &HostView) -> Vec<(String, Color)> {
+    let mut notes = Vec::new();
+    match h.diag {
+        Some(DiagStatus {
+            state: DiagState::Running,
+            points,
+            trying,
+            ..
+        }) => {
+            let trying = trying.map_or(String::new(), |s| {
+                format!(", trying {} MHz {} mV", s.freq_mhz, s.vdd_mv)
+            });
+            notes.push((format!("diagnosis: {points} points{trying}"), ACCENT));
+        }
+        _ => {
+            if let (Some(first), Some(last)) = (h.points.first(), h.points.last()) {
+                let w = |mw: u32| f64::from(mw) / 1e3;
+                notes.push((
+                    format!(
+                        "diagnosed: {} points, {:.1} to {:.1} W",
+                        h.points.len(),
+                        w(first.power_mw),
+                        w(last.power_mw)
+                    ),
+                    TEXT,
+                ));
+            }
+        }
+    }
+    if let Some(mw) = h.power_mw {
+        notes.push((format!("{} W given", mw / 1000), TEXT));
+    }
+    notes
+}
+
 /// The notes of the control board's side of a board.
 fn host_notes(h: &HostView) -> Vec<(String, Color)> {
     let started = match h.started {
@@ -198,7 +235,10 @@ fn host_notes(h: &HostView) -> Vec<(String, Color)> {
         "{} jobs sent   {} shares   {} invalid   best {:.2e}",
         h.jobs_sent, h.valid, h.invalid, h.best
     );
-    vec![started, (shares, if h.invalid > 0 { BAD } else { GOOD })]
+    let mut notes = vec![started];
+    notes.extend(diag_notes(h));
+    notes.push((shares, if h.invalid > 0 { BAD } else { GOOD }));
+    notes
 }
 
 impl Application for App {

@@ -11,8 +11,8 @@ use tmp464::{AsyncTMP464, Channel, Temperature};
 use crate::{
     board::{
         ASIC_CNT, COOLING_PERIOD, EMC2302, FAN, FAN_FULL_BOARD, FAN_FULL_DIE, FAN_MIN_PCT,
-        FAN_STOPPED_READS, FAN_STOPPED_RPM, FAN_TARGET_BOARD, FAN_TARGET_DIE, MAX_BOARD_TEMP,
-        MAX_DIE_TEMP, TMP464, WATCHDOG,
+        FAN_STOPPED_READS, FAN_STOPPED_RPM, FAN_TARGET_BOARD, MAX_BOARD_TEMP, MAX_DIE_TEMP,
+        NEAR_BOARD_TEMP, NEAR_DIE_TEMP, TMP464, WATCHDOG,
     },
     bus::{self, BoardI2c, BusMutex},
     status,
@@ -165,6 +165,10 @@ pub async fn cooling_task(
                 hottest_die
             );
         }
+        status::set_near_limit(
+            hottest_die.is_some_and(|t| t >= NEAR_DIE_TEMP)
+                || hottest_board.is_some_and(|t| t >= NEAR_BOARD_TEMP),
+        );
         // cooled down: 5 °C below the limits
         let cool = hottest_die.is_none_or(|t| t < MAX_DIE_TEMP - 5_00)
             && hottest_board.is_none_or(|t| t < MAX_BOARD_TEMP - 5_00);
@@ -196,7 +200,8 @@ pub async fn cooling_task(
                 || hottest_die.is_some_and(|t| t >= FAN_FULL_DIE)
                 || hottest_board.is_some_and(|t| t >= FAN_FULL_BOARD);
             let over = |t: Option<i16>, target| t.map(|t| i32::from(t) - i32::from(target));
-            let err = over(hashboard, FAN_TARGET_BOARD).max(over(hottest_die, FAN_TARGET_DIE));
+            let err =
+                over(hashboard, FAN_TARGET_BOARD).max(over(hottest_die, status::die_target()));
             let pct = match err {
                 _ if full => 100,
                 Some(err) => fans.regulate(err, COOLING_PERIOD.as_secs() as i32),
@@ -204,6 +209,7 @@ pub async fn cooling_task(
                 None => fans.duty,
             };
             fans.set(pct).await;
+            status::set_fan_pct(fans.duty);
             if tick.is_multiple_of(10) {
                 defmt::info!(
                     "board {=?} c°C, TMP464 {=?}, dies {=?}, PSU {=?}; fan {=u8} %, {=?} RPM",

@@ -9,12 +9,14 @@
 //! low, and a ring of 16 WS2812 on GPIO45.
 //!
 //! The chips' power heats the board and the dies toward a steady
-//! temperature that the fans' airflow lowers.
+//! temperature that the fans' airflow lowers. Their hash domains need a
+//! supply that grows with their frequency.
 
 use bm1370::model::Bm1370;
 use nebula_emu_common::{
     bm13xx::{self, Chain, Line, Power},
     devices::{Emc2302, Regulator, Shared},
+    silicon::{Need, Silicon},
     ws2812::Ws2812,
 };
 use rp2350_rax::{Config, Event, Rp2350, Variant};
@@ -46,6 +48,10 @@ const PIN_RING: u32 = 45;
 const ASIC_UART: usize = 1;
 const BOARD_I2C: usize = 1;
 
+/// The end of the flash, through the XIP, kept out of the program's.
+const KEPT: usize = 64 * 1024;
+const KEPT_AT: u32 = 0x1100_0000 - KEPT as u32;
+
 /// The supply at which the chips work, V.
 const MIN_VCORE: f64 = 0.3;
 /// The supervisor turns the regulator off this long after the last
@@ -75,6 +81,10 @@ const PS_PER_S: f64 = 1e12;
 const ANALOG_MUX: u8 = 0x54;
 const DIODE_ROUTED: u32 = 2;
 
+/// The chips' counters of wrong nonces and of right ones.
+const ERROR_COUNTER: u8 = 0x4C;
+const VALID_COUNTER: u8 = 0x90;
+
 /// The status LEDs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Leds {
@@ -86,7 +96,7 @@ pub struct Leds {
 
 pub struct ForgeAxe {
     pub chip: Rp2350,
-    pub chain: Chain<Bm1370>,
+    pub chain: Chain<Silicon<Bm1370>>,
     pub tps: Shared<Regulator>,
     pub tmp_hb: Shared<Tmp102>,
     pub tmp_psu: Shared<Tmp102>,
@@ -115,7 +125,14 @@ impl ForgeAxe {
     /// The board with `elf` in its flash; `chip_id` is its RP2350's OTP
     /// chip ID (the firmware's serial number).
     pub fn new(elf: &[u8], chip_id: u64) -> Result<Self, String> {
+        Self::with_kept(elf, chip_id, Vec::new())
+    }
+
+    /// [`ForgeAxe::new`], the end of its flash where the firmware keeps what
+    /// it learnt being `kept` ([`ForgeAxe::kept`]).
+    pub fn with_kept(elf: &[u8], chip_id: u64, kept: Vec<u8>) -> Result<Self, String> {
         let mut config = Config::new(Variant::B);
+        config.images.push((KEPT_AT, kept));
         config.chip_id = chip_id;
         config.seed = chip_id;
         let chip = Rp2350::new(config, elf)?;
@@ -143,7 +160,10 @@ impl ForgeAxe {
         }
         Ok(ForgeAxe {
             chip,
-            chain: bm13xx::chain(Bm1370, ASIC_CNT),
+            chain: bm13xx::chain(
+                Silicon::new(Bm1370, Need::BM1370, ERROR_COUNTER, VALID_COUNTER),
+                ASIC_CNT,
+            ),
             tps,
             tmp_hb,
             tmp_psu,
@@ -162,6 +182,11 @@ impl ForgeAxe {
             ring: Ws2812::default(),
             leds: Leds::default(),
         })
+    }
+
+    /// The end of its flash.
+    pub fn kept(&self) -> Vec<u8> {
+        self.chip.read_bytes(KEPT_AT, KEPT).unwrap_or_default()
     }
 
     /// Runs the board for `duration` ps.
@@ -205,7 +230,12 @@ impl ForgeAxe {
         };
         p.io.set_input(PIN_VR_RDY, Some(vr_rdy));
         let powered = vdd >= MIN_VCORE;
-        self.chain.set_nrst(powered && high(PIN_HB_RST));
+        let running = powered && high(PIN_HB_RST);
+        self.chain.set_nrst(running);
+        self.chain.model().set_supply(vdd);
+        if !running {
+            self.chain.model().reset();
+        }
 
         let trace = self.trace_uart.then_some(&mut self.trace);
         let uart = &mut p.uart[ASIC_UART];

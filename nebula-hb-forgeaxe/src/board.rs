@@ -3,14 +3,67 @@
 //! EEPROMs, all on I2C1.
 
 use embassy_time::Duration;
+use nebula_diag::{search::Steps, trial::Chips};
+use nebula_hicd::{Envelope, Setting};
 
 pub const BOARD: &str = "Forge Axe";
 pub const ASIC: &str = "BM1370";
 pub const ASIC_CNT: usize = 4;
 
-/// The chain's own supply and frequency.
-pub const VDD_MV: u16 = 1150;
-pub const FREQ_MHZ: u16 = 600;
+/// The chain's own setting.
+pub const NOMINAL: Setting = Setting {
+    vdd_mv: 1150,
+    freq_mhz: 600,
+    die_target: FAN_TARGET_DIE,
+};
+/// Where the chips are set up, before they go to their setting.
+pub const SETUP: Setting = Setting {
+    freq_mhz: 100,
+    ..NOMINAL
+};
+
+/// What the board is designed for, its regulator taking 12 V.
+pub const ENVELOPE: Envelope = Envelope {
+    freq_min_mhz: 100,
+    freq_max_mhz: 700,
+    vdd_min_mv: 700,
+    vdd_max_mv: VOUT_MAX_MV,
+    power_max_mw: 85_000,
+    hashrate_max_ghs: 5_712,
+};
+/// How its diagnosis goes through it.
+pub const DIAG_STEPS: Steps = Steps {
+    freq_mhz: 50,
+    freq_first_mhz: 400,
+    vdd_start_mv: SETUP.vdd_mv,
+    vdd_step_mv: 10,
+    vdd_drop_mv: 50,
+    vdd_margin_mv: 10,
+    die_target: FAN_TARGET_DIE,
+    die_target_max: FAN_FULL_DIE - 2_00,
+};
+/// A BM1370: a counter for each of its four hash domains, 2040 small cores.
+pub const CHIPS: Chips = Chips {
+    domains: 4,
+    ghs_per_mhz: 2.04,
+};
+/// The chips' ticket difficulty in a diagnosis: hardly any nonce, their
+/// counters telling what they do.
+pub const DIAG_TICKET: u32 = 8192;
+/// How often in a row the chips may fail to set up in a diagnosis.
+pub const SETUP_RETRIES: u8 = 2;
+/// A diagnosis goes no further under this input, or over this share of the
+/// regulator's highest current.
+pub const VIN_MIN_MV: u32 = 11_400;
+pub const IOUT_MAX_PCT: u32 = 90;
+/// The regulator's efficiency, percent, which gives the input power from the
+/// output's: the regulator's own reading of it stays 9 to 10 W over the output
+/// from 20 to 27 W, more than it can lose.
+pub const EFFICIENCY_PCT: u32 = 90;
+/// How long the chain runs at a setting before its power is compared to the
+/// one allowed, and before its chips' counters are looked at.
+pub const TRIM_PERIOD: Duration = Duration::from_secs(30);
+pub const HEALTH_PERIOD: Duration = Duration::from_secs(60);
 
 /// I2C addresses on I2C1.
 /// The supervisor, an SLG46826 that holds the board in reset without a
@@ -74,8 +127,13 @@ pub const HEARTBEAT_PERIOD: Duration = Duration::from_secs(5);
 /// The chain is stopped above these temperatures, in hundredths of °C.
 pub const MAX_DIE_TEMP: i16 = 85_00;
 pub const MAX_BOARD_TEMP: i16 = 75_00;
+/// A diagnosis goes no further from these temperatures on, in hundredths of
+/// °C.
+pub const NEAR_DIE_TEMP: i16 = 80_00;
+pub const NEAR_BOARD_TEMP: i16 = 71_00;
 /// The fan keeps the hottest hashboard reading and the hottest die under
-/// these temperatures, in hundredths of °C.
+/// these temperatures, in hundredths of °C, the die's unless a setting has
+/// its own.
 pub const FAN_TARGET_BOARD: i16 = 47_00;
 pub const FAN_TARGET_DIE: i16 = 70_00;
 /// The fans run at full speed from these temperatures on, in hundredths of

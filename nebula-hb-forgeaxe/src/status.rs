@@ -3,14 +3,14 @@
 
 use core::{
     cell::Cell,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicI16, AtomicU8, Ordering},
 };
 
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_time::Instant;
 use nebula_hicd::Status;
 
-use crate::board::{MAX_BLIND, MAX_CHAIN_SILENCE};
+use crate::board::{FAN_TARGET_DIE, MAX_BLIND, MAX_CHAIN_SILENCE};
 
 const IDLE: Status = Status {
     hashing: false,
@@ -19,6 +19,7 @@ const IDLE: Status = Status {
     vin_mv: 0,
     vdd_mv: 0,
     idd_ma: 0,
+    power_mw: None,
     temp_left: None,
     temp_right: None,
     temp_asic: None,
@@ -33,6 +34,12 @@ static POWERED: AtomicBool = AtomicBool::new(false);
 /// A temperature went over its limit: the chain stops and stays off until
 /// it cools down.
 static OVERHEAT: AtomicBool = AtomicBool::new(false);
+/// A temperature is close to its limit.
+static NEAR_LIMIT: AtomicBool = AtomicBool::new(false);
+/// Where the fan holds the hottest die, in hundredths of °C.
+static DIE_TARGET: AtomicI16 = AtomicI16::new(FAN_TARGET_DIE);
+/// The fan's duty, percent.
+static FAN_PCT: AtomicU8 = AtomicU8::new(0);
 /// The fan does not turn: the chain stops and stays off until it does.
 static FAN_STOPPED: AtomicBool = AtomicBool::new(false);
 /// The dies' sensor answered when last read.
@@ -82,6 +89,30 @@ pub fn set_overheat(hot: bool) {
 
 pub fn overheat() -> bool {
     OVERHEAT.load(Ordering::Relaxed)
+}
+
+pub fn set_near_limit(near: bool) {
+    NEAR_LIMIT.store(near, Ordering::Relaxed);
+}
+
+pub fn near_limit() -> bool {
+    NEAR_LIMIT.load(Ordering::Relaxed)
+}
+
+pub fn set_die_target(centi: i16) {
+    DIE_TARGET.store(centi, Ordering::Relaxed);
+}
+
+pub fn die_target() -> i16 {
+    DIE_TARGET.load(Ordering::Relaxed)
+}
+
+pub fn set_fan_pct(pct: u8) {
+    FAN_PCT.store(pct, Ordering::Relaxed);
+}
+
+pub fn fan_pct() -> u8 {
+    FAN_PCT.load(Ordering::Relaxed)
 }
 
 pub fn set_fan_stopped(stopped: bool) {

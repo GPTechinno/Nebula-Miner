@@ -18,6 +18,7 @@ const IDLE: Status = Status {
     vin_mv: 0,
     vdd_mv: 0,
     idd_ma: 0,
+    power_mw: None,
     temp_left: None,
     temp_right: None,
     temp_asic: None,

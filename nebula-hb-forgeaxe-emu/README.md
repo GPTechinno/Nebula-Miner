@@ -44,8 +44,12 @@ and checks the header of each share it sends back.
 
 - **Chain**: four BM1370, `bm13xx-model`'s chain with the `bm1370` crate's model, at 115 200 baud, then 520 833 after
   the firmware's `change_baudrate` (with the domain's relays and its last chip's clock output);
-  each chip searching the part of the nonce space its nonce offset gives it. The frequency ramp to 600 MHz takes about
-  55 s of virtual time.
+  each chip searching the part of the nonce space its nonce offset gives it. The chain starts
+  after 11 s of virtual time and mines while its frequency rises, 43 s to 600 MHz. The chips get 2 %
+  of their hashes wrong at the supply their frequency needs, e times more for each 14 mV under it,
+  and a hash domain stops 40 mV under it until the next reset (`nebula-emu-common`'s `Silicon`, a
+  model of its own: 865 mV and 0.37 mV per MHz, up to 24 mV more by domain; `--aged MV` asks for
+  more). It does not know the width of the cores' clock pulses, which the firmware sets.
 - **Supply**: the TPS53647 at 0x71, the `tps53647` crate's model through `nebula-emu-common`, three
   phases fitted: its NVM at its factory values (VR12.0), its soft start to VBOOT once `PWR_EN`
   (GPIO33) turns it on (`ON_OFF_CONFIG` at its default: the pin alone), `VR_RDY` (GPIO30) after
@@ -59,7 +63,7 @@ and checks the header of each share it sends back.
 - **Fans**: the EMC2302 at 0x2E in direct setting mode, each fan at its drive (6000 RPM at full,
   stalled below 10 %), full speed 4 s after power-up without a write from the host; their tach
   counts.
-- **Heat**: the chips' power (18.4 W each at 600 MHz and 1.15 V) heats the board and the dies
+- **Heat**: the chips' power (16.2 W each at 600 MHz and 1.15 V) heats the board and the dies
   toward a steady temperature that the fans' airflow lowers; the firmware's fan loop holds the
   board near its 47 °C target.
 - **Lights**: the four status LEDs (GPIO6 to 9, lit low) and the ring of 16 WS2812 on GPIO45,
@@ -69,6 +73,24 @@ The emulated chips hash on the host, a few thousand hashes per millisecond of vi
 (`--budget`): at a ticket of 256 a nonce takes hours, so `--easy-bits N` has them report the hashes
 with N leading zero bits instead, which real chips would not. `--trace-uart` logs the chain's
 serial line, `--fast` runs rax's fast loop (the same run, faster).
+
+## The diagnosis
+
+`--diag` has each board diagnose itself first (`--diag-min` and `--diag-max` narrow its
+frequencies, MHz), then prints its points; `--power W`, given once or more, then allows it that
+power, each for `--power-ms`. `--stop MS` stops the boards then. `--flash FILE` keeps the board's flash from one run to the next, so a
+diagnosis is read back by the next run:
+
+```sh
+cargo run --release -- --headless --fast --ms 1700000 --budget 20 --flash /tmp/fa.bin --diag $FIRMWARE
+cargo run --release -- --headless --fast --ms 400000 --budget 20 --flash /tmp/fa.bin --power 25 --power 60 $FIRMWARE
+```
+
+The whole diagnosis takes 24 minutes of virtual time: 13 points, from 11.2 W at 100 MHz to 82.9 W at
+700 MHz, the most efficient at 300 MHz (12.1 J/TH of the emulated chips, which make errors when their
+clock is slow, as the real ones do).
+
+## A run
 
 One board, headless, `--fast`: 70 s of virtual time in 4 to 5 s with `--easy-bits` 12 to 15, every
 share valid, spread over the four chips.

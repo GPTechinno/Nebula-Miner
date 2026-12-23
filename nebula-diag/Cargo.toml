@@ -1,0 +1,13 @@
+[package]
+name = "nebula-diag"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "A Nebula hashboard's diagnosis of itself, without I/O: the settings to try, what the chips' counters say of them, the curve of hashrate by power and where it is kept"
+
+[dependencies]
+heapless = "0.9"
+libm = "0.2"
+nebula-hicd = { path = "../nebula-hicd" }
+postcard = "1.2"
+serde = { version = "1.0", default-features = false, features = ["derive"] }

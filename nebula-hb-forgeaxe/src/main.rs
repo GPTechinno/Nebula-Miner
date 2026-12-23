@@ -11,7 +11,9 @@ mod board;
 mod bus;
 mod chain;
 mod cooling;
+mod diag;
 mod eeprom;
+mod flash;
 mod power;
 mod status;
 mod supervisor;
@@ -38,6 +40,7 @@ use {defmt_rtt as _, panic_probe as _};
 use crate::{
     app::{AppDriver, AppServer, Context, Hashboard, PBUFS, STORAGE},
     chain::{Hw, Led, Lights},
+    flash::Store,
     power::Psu,
     uart::AsicUart,
 };
@@ -135,10 +138,14 @@ async fn main(spawner: Spawner) {
 
     bus::log_scan(bus).await;
     let psu = Psu::new(bus, pwr_en, vr_rdy).await;
+    let mut flash = Store::new(p.FLASH);
+    diag::load(&mut flash);
     let hw = Hw {
         uart: AsicUart(uart),
         resetn,
         psu,
+        flash,
+        seed: unique_id,
         lights: Lights {
             ring,
             led_hashing,

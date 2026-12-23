@@ -14,7 +14,7 @@ use embassy_sync::{
 use embassy_time::{Instant, Timer};
 use embassy_usb_driver::host::{PipeError, UsbHostAllocator, UsbPipe, pipe};
 use heapless::Vec;
-use nebula_hicd::{ChainError, Job};
+use nebula_hicd::{ChainError, DiagState, Job};
 use nebula_host::{
     link::MAX_FRAME,
     session::{Event, Session},
@@ -221,7 +221,7 @@ async fn run(
                     let ghs =
                         stats.nonces as f32 * config.ticket_difficulty as f32 * 4.295 / secs as f32;
                     info!(
-                        "board {}: {} GH/s, {} nonces ({} errors), {} shares, best {}, VIN {} mV, VDD {} mV {} mA, {} {} {} c°C",
+                        "board {}: {} GH/s, {} nonces ({} errors), {} shares, best {}, VIN {} mV, VDD {} mV {} mA, {} mW, {} {} {} c°C",
                         slot,
                         ghs,
                         stats.nonces,
@@ -231,6 +231,7 @@ async fn run(
                         s.vin_mv,
                         s.vdd_mv,
                         s.idd_ma,
+                        s.power_mw,
                         s.temp_left,
                         s.temp_right,
                         s.temp_asic
@@ -261,6 +262,26 @@ async fn run(
                     warn!("board {}: no answer", slot);
                     status::board(slot, |b| b.state = BoardState::Silent);
                 }
+                Event::Diag(d) => {
+                    info!(
+                        "board {}: diagnosis {} {}, {} points",
+                        slot, d.run, d.state, d.points
+                    );
+                    if d.state == DiagState::Running {
+                        status::board(slot, |b| b.state = BoardState::Diagnosing);
+                    }
+                }
+                Event::DiagRefused(e) => warn!("board {}: no diagnosis: {}", slot, e),
+                Event::Points(n) => {
+                    info!("board {}: {} points known", slot, n);
+                    status::board(slot, |b| {
+                        if b.state == BoardState::Diagnosing {
+                            b.state = BoardState::Starting;
+                        }
+                    });
+                }
+                Event::Power(p) => info!("board {}: power taken, expecting {}", slot, p),
+                Event::PowerRefused(e) => warn!("board {}: power refused: {}", slot, e),
                 Event::Log(line) => info!("board {}: {}", slot, line.as_str()),
             }
         }

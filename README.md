@@ -7,7 +7,8 @@ endpoints per board, compatible with poststation).
 
 | Crate | What |
 |---|---|
-| `nebula-hicd` | The interface: endpoints (`nebula/info`, `nebula/chain/start`, `nebula/chain/stop`, `nebula/status`), topics (`nebula/job` to the board, `nebula/share` from it) and their types |
+| `nebula-hicd` | The interface: endpoints (`nebula/info`, `nebula/chain/start`, `nebula/chain/stop`, `nebula/status`; `nebula/envelope`, `nebula/diag/start`, `nebula/diag`, `nebula/diag/point` and `nebula/power/set` for a board that diagnoses itself, below), topics (`nebula/job` to the board, `nebula/share` from it) and their types |
+| `nebula-diag` | A hashboard's diagnosis of itself, `no_std` and without I/O: the search of the best supply for each frequency, the judgement of a setting by the chips' hash counters, the board's curve of settings by power, its records in flash |
 | `nebula-hb-emberone` | The hashboard firmware, for the [emberOne/00](https://github.com/256-Foundation/emberone00-pcb)'s RP2040 (embassy-rp): its chain of twelve BM1362 through bm13xx-rs, its TPS546D24A over PMBus, its TMP1075 and TMP451, its LED |
 | `nebula-hb-forgeaxe` | The hashboard firmware for the Braiins Forge Axe's RP2350B (embassy-rp), on its own USB port: its four BM1370 in parallel through bm13xx-rs, its three-phase TPS53647 over PMBus, its TMP102s and TMP464 (the four dies), its two fans on an EMC2302, the SLG46826 supervisor's heartbeat, its LED ring and status LEDs; the boards' EEPROMs logged |
 | `nebula-hb-hashhammer` | The hashboard firmware for the HashHammer 4x70 v2, an RP2040 (a Pico) in place of its 40-pin Linux module, on its own USB port: its four BM1370 in parallel through bm13xx-rs, its three-phase TPS53647 over PMBus, the board's bus and token ring, its I/O expander (supplies, LEDs, the dies' diode multiplexer), the dies' diodes on its ADS1115, its TMP1075, its fan on an EMC2301 |
@@ -23,6 +24,19 @@ endpoints per board, compatible with poststation).
 | `nebula-usb-hub` | What the control board emulators put on their USB host port: a full-speed hub of up to seven ports with the hashboards' emulated RP2040s on them, or one RP2040 alone, transaction by transaction |
 | `nebula-test-pool` | The test Stratum V1 pool the control board emulators run on the host: BIP 310 version rolling, a set difficulty, a new block now and then, each share rebuilt from its job and extranonces and checked |
 | `nebula-hm1366` | A hashboard design started from the bitaxeUltra (KiCad, not finished) |
+
+## The power, not the frequency
+
+A control board does not know its hashboards' chips: it can give each an electrical power, and the
+board picks the setting that makes the most hashes with it. For that a board diagnoses itself, on
+the control board's command (`nebula/diag/start`), where it is, with its own chips, heatsink, fan
+and supply: from a frequency its chips hold well, up to its first limit then down from there, it
+finds the supply that makes the most right hashes for a joule, by the chips' own hash counters (a
+lower one takes less power until too many hashes are wrong), and measures each setting (power,
+hashrate, errors, temperature, fan). The points stay in its flash, for the control board to read
+(`nebula/diag/point`); `nebula/power/set` then takes a power within them. While it mines, the board
+keeps to that power by its own measurements, and raises its supply when its chips start to make
+more errors than when it was diagnosed. `nebula-hb-forgeaxe` does it so far.
 
 ## Building
 
