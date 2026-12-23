@@ -4,6 +4,7 @@ use core::sync::atomic::{Ordering, compiler_fence};
 
 use embassy_rp::{peripherals::USB, usb};
 use embassy_sync::blocking_mutex::raw::ThreadModeRawMutex;
+use embassy_time::{Duration, with_timeout};
 use nebula_hicd::{
     ChainConfig, ENDPOINT_LIST, GetInfoEndpoint, GetStatusEndpoint, GetUniqueIdEndpoint, Info, Job,
     JobTopic, RebootToPicoBoot, StartChainEndpoint, StartResult, Status, StopChainEndpoint,
@@ -27,6 +28,9 @@ use crate::{
     chain::{self, Command},
     status,
 };
+
+/// How long the chain has to stop before the boot loader takes over.
+const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub struct Context {
     pub unique_id: u64,
@@ -61,7 +65,7 @@ define_dispatch! {
         | EndpointTy            | kind      | handler       |
         | ----------            | ----      | -------       |
         | GetUniqueIdEndpoint   | blocking  | unique_id     |
-        | RebootToPicoBoot      | blocking  | picoboot_reset|
+        | RebootToPicoBoot      | async     | picoboot_reset|
         | GetInfoEndpoint       | blocking  | info          |
         | StartChainEndpoint    | async     | start_chain   |
         | StopChainEndpoint     | async     | stop_chain    |
@@ -83,7 +87,15 @@ fn unique_id(ctx: &mut Context, _header: VarHeader, _arg: ()) -> u64 {
     ctx.unique_id
 }
 
-fn picoboot_reset(_ctx: &mut Context, _header: VarHeader, _arg: ()) {
+/// Stops the chain, then restarts in the USB boot loader, which watches neither
+/// the chips nor their supply. A chain that does not stop gets a plain restart
+/// instead, which turns its supply off.
+async fn picoboot_reset(_ctx: &mut Context, _header: VarHeader, _arg: ()) {
+    if with_timeout(STOP_TIMEOUT, stop()).await.is_err() {
+        defmt::error!("the chain does not stop: restarting without the boot loader");
+        cortex_m::peripheral::SCB::sys_reset();
+    }
+    defmt::info!("restarting in the USB boot loader");
     embassy_rp::rom_data::reset_to_usb_boot(0, 0);
     loop {
         compiler_fence(Ordering::SeqCst);
@@ -105,10 +117,15 @@ async fn start_chain(_ctx: &mut Context, _header: VarHeader, config: ChainConfig
     chain::STARTED.wait().await
 }
 
-async fn stop_chain(_ctx: &mut Context, _header: VarHeader, _arg: ()) {
+/// Stops the chain and waits for its supply to be off.
+async fn stop() {
     chain::STOPPED.reset();
     chain::COMMANDS.send(Command::Stop).await;
     chain::STOPPED.wait().await
+}
+
+async fn stop_chain(_ctx: &mut Context, _header: VarHeader, _arg: ()) {
+    stop().await
 }
 
 fn status(_ctx: &mut Context, _header: VarHeader, _arg: ()) -> Status {
