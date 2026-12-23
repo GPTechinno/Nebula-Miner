@@ -2,7 +2,7 @@
 //! the status, sets the two fans (an EMC2302, `emc230x`) from the hottest
 //! board reading, and flags an overheat that stops the chain.
 
-use embassy_rp::gpio::Output;
+use embassy_rp::{gpio::Output, watchdog::Watchdog};
 use embassy_time::Ticker;
 use emc230x::{Emc230x, FanSelect};
 use tmp1x2::{SlaveAddr, Tmp1x2, marker::mode::Continuous};
@@ -10,8 +10,9 @@ use tmp464::{AsyncTMP464, Channel, Temperature};
 
 use crate::{
     board::{
-        ASIC_CNT, COOLING_PERIOD, EMC2302, FAN_FULL_BOARD, FAN_FULL_DIE, FAN_MIN_PCT, FAN_TARGET,
-        MAX_BOARD_TEMP, MAX_DIE_TEMP, TMP464,
+        ASIC_CNT, COOLING_PERIOD, EMC2302, FAN, FAN_FULL_BOARD, FAN_FULL_DIE, FAN_MIN_PCT,
+        FAN_STOPPED_READS, FAN_STOPPED_RPM, FAN_TARGET, MAX_BOARD_TEMP, MAX_DIE_TEMP, TMP464,
+        WATCHDOG,
     },
     bus::{self, BoardI2c, BusMutex},
     status,
@@ -85,7 +86,11 @@ impl Fans {
 }
 
 #[embassy_executor::task]
-pub async fn cooling_task(bus: &'static BusMutex, mut led_alive: Output<'static>) {
+pub async fn cooling_task(
+    bus: &'static BusMutex,
+    mut led_alive: Output<'static>,
+    mut watchdog: Watchdog,
+) {
     crate::eeprom::log_all(bus).await;
     let mut fans = Fans::probe(bus).await;
     let mut tmp_hb = Tmp1x2::new(bus::device(bus), SlaveAddr::Default);
@@ -99,8 +104,14 @@ pub async fn cooling_task(bus: &'static BusMutex, mut led_alive: Output<'static>
     };
     let mut ticker = Ticker::every(COOLING_PERIOD);
     let mut tick = 0u32;
+    let mut still = 0u8;
+    status::chain_seen();
+    watchdog.start(WATCHDOG);
     loop {
         ticker.next().await;
+        if status::chain_alive() {
+            watchdog.feed(WATCHDOG);
+        }
         tick = tick.wrapping_add(1);
         led_alive.toggle();
 
@@ -108,8 +119,19 @@ pub async fn cooling_task(bus: &'static BusMutex, mut led_alive: Output<'static>
         let psu = tmp102(&mut tmp_psu).await;
         let mut local = None;
         let mut dies = [None::<i16>; ASIC_CNT];
+        if tmp464.is_none()
+            && let Ok(t) = AsyncTMP464::with_address(bus::device(bus), TMP464).await
+        {
+            defmt::info!("TMP464 found");
+            tmp464 = Some(t);
+        }
+        let temps = match tmp464.as_mut() {
+            Some(t) => t.temperatures().await.ok(),
+            None => None,
+        };
+        status::set_die_sensor(temps.is_some());
         if let Some(t) = tmp464.as_mut()
-            && let Ok(temps) = t.temperatures().await
+            && let Some(temps) = temps
         {
             local = centi(temps.local());
             let open = t.open_status().await.unwrap_or_default();
@@ -123,6 +145,9 @@ pub async fn cooling_task(bus: &'static BusMutex, mut led_alive: Output<'static>
             }
         }
         let hottest_die = dies.iter().flatten().copied().max();
+        if hottest_die.is_some() {
+            status::die_seen();
+        }
         let hottest_board = [board, local].into_iter().flatten().max();
         status::update(|s| {
             s.temp_left = board;
@@ -149,6 +174,22 @@ pub async fn cooling_task(bus: &'static BusMutex, mut led_alive: Output<'static>
             status::set_overheat(false);
         }
 
+        // no controller or no reading counts as no fan
+        let rpm = fans.rpm(FAN).await;
+        still = match rpm {
+            Some(rpm) if rpm >= FAN_STOPPED_RPM => 0,
+            _ => still.saturating_add(1),
+        };
+        let stopped = still >= FAN_STOPPED_READS;
+        if stopped != status::fan_stopped() {
+            if stopped {
+                defmt::error!("the fan is stopped: {=?} RPM", rpm);
+            } else {
+                defmt::info!("the fan turns: {=?} RPM", rpm);
+            }
+            status::set_fan_stopped(stopped);
+        }
+
         if fans.dev.is_some() {
             let full = status::overheat()
                 || hottest_die.is_some_and(|t| t >= FAN_FULL_DIE)
@@ -161,17 +202,14 @@ pub async fn cooling_task(bus: &'static BusMutex, mut led_alive: Output<'static>
             };
             fans.set(pct).await;
             if tick.is_multiple_of(10) {
-                let rpm1 = fans.rpm(1).await;
-                let rpm2 = fans.rpm(2).await;
                 defmt::info!(
-                    "board {=?} c°C, TMP464 {=?}, dies {=?}, PSU {=?}; fans {=u8} %, {=?} {=?} RPM",
+                    "board {=?} c°C, TMP464 {=?}, dies {=?}, PSU {=?}; fan {=u8} %, {=?} RPM",
                     board,
                     local,
                     dies,
                     psu,
                     fans.duty,
-                    rpm1,
-                    rpm2
+                    rpm
                 );
             }
         }

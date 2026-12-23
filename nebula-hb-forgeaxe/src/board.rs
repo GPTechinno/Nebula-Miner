@@ -50,8 +50,20 @@ pub const OT_FAULT_C: f32 = 115.0;
 pub const OT_WARN_C: f32 = 95.0;
 /// The regulator's input over-voltage fault, V: a 12 V input.
 pub const VIN_OV_FAULT_V: f32 = 14.0;
-/// How long VR_RDY has after the regulator is enabled.
-pub const VR_RDY_DELAY: Duration = Duration::from_millis(10);
+/// How long the chips stay in reset once their supply is up, then how long
+/// they get before their first command.
+pub const RESET_HOLD: Duration = Duration::from_secs(5);
+/// The chip is reset, which turns the chips' supply off, when the cooling
+/// task stops for this long, or the chain task for MAX_CHAIN_SILENCE more.
+pub const WATCHDOG: Duration = Duration::from_secs(4);
+pub const MAX_CHAIN_SILENCE: Duration = Duration::from_secs(6);
+
+/// How often the chips are reset and asked for before giving up.
+pub const RESET_ATTEMPTS: usize = 3;
+pub const RESET_PULSE: Duration = Duration::from_millis(100);
+
+/// How long VR_RDY has to rise after the regulator is enabled.
+pub const VR_RDY_TIMEOUT: Duration = Duration::from_millis(100);
 
 /// The supervisor's heartbeat: its virtual inputs' register, set to 1 for
 /// this long, this often.
@@ -60,16 +72,28 @@ pub const HEARTBEAT_HIGH: Duration = Duration::from_millis(100);
 pub const HEARTBEAT_PERIOD: Duration = Duration::from_secs(5);
 
 /// The chain is stopped above these temperatures, in hundredths of °C.
-pub const MAX_DIE_TEMP: i16 = 11_000;
+pub const MAX_DIE_TEMP: i16 = 85_00;
 pub const MAX_BOARD_TEMP: i16 = 75_00;
 /// The fans keep the hottest board reading at this temperature, in
 /// hundredths of °C.
 pub const FAN_TARGET: i16 = 47_00;
 /// The fans run at full speed from these temperatures on, in hundredths of
 /// °C.
-pub const FAN_FULL_DIE: i16 = 95_00;
+pub const FAN_FULL_DIE: i16 = 75_00;
 pub const FAN_FULL_BOARD: i16 = 70_00;
 /// The fans never run slower than this, in percent.
 pub const FAN_MIN_PCT: u8 = 20;
+/// The board's fan, the EMC2302's other channel having none, and the speed
+/// below which it is stopped: a still fan reads 480 RPM.
+pub const FAN: u16 = 1;
+pub const FAN_STOPPED_RPM: u16 = 600;
+/// How many readings in a row, one a second, before the chips go off.
+pub const FAN_STOPPED_READS: u8 = 4;
+/// How long the dies' sensor has to answer once the chips' supply is up,
+/// before the chips leave reset.
+pub const DIE_SENSOR_TIMEOUT: Duration = Duration::from_secs(3);
+/// How long the chips may run without any die's temperature: they route
+/// their diodes out once set up.
+pub const MAX_BLIND: Duration = Duration::from_secs(10);
 /// How often the sensors are read and the fans set.
 pub const COOLING_PERIOD: Duration = Duration::from_secs(1);

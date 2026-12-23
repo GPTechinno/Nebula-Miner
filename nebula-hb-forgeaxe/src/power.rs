@@ -2,7 +2,7 @@
 //! pin (`PWR_EN`) and its power-good output (`VR_RDY`).
 
 use embassy_rp::gpio::{Input, Output};
-use embassy_time::{Duration, Instant, Timer};
+use embassy_time::{Duration, Instant, Timer, with_timeout};
 
 use pmbus_adapter::PmbusAdaptor;
 use smbus_adapter::SmbusAdaptor;
@@ -11,7 +11,7 @@ use tps53647::{ADDRESSES, DEVICE_CODE, Tps53647, VidTable};
 use crate::{
     board::{
         OT_FAULT_C, OT_WARN_C, PHASES, TPS53647, VIN_OV_FAULT_V, VOUT_MAX_MV, VOUT_PARK_MV,
-        VR_RDY_DELAY,
+        VR_RDY_TIMEOUT,
     },
     bus::{self, BoardI2c, BusMutex},
     supervisor,
@@ -113,22 +113,29 @@ impl Psu {
         Ok(())
     }
 
-    /// Sets the output to `mv`, turns it on after a heartbeat, and waits for
+    /// Turns the output on after a heartbeat, sets it to `mv`, and waits for
     /// it to get there; returns the voltage set.
     pub async fn on(&mut self, mv: u16) -> Result<u16, Error> {
-        let set = self.tps.set_vout(mv.min(VOUT_MAX_MV)).await?;
         if !supervisor::pulse_now().await {
             defmt::warn!("no heartbeat before the regulator's enable");
         }
         self.pwr_en.set_high();
         self.tps.turn_on().await?;
-        Timer::after(VR_RDY_DELAY).await;
-        if self.vr_rdy.is_low() {
-            defmt::warn!(
+        let enabled = Instant::now();
+        match with_timeout(VR_RDY_TIMEOUT, self.vr_rdy.wait_for_high()).await {
+            Ok(()) => defmt::info!(
+                "VR_RDY {=u64} us after the enable, {=u16} mV",
+                enabled.elapsed().as_micros(),
+                self.tps.read_vout().await?
+            ),
+            Err(_) => defmt::warn!(
                 "VR_RDY low {=u64} ms after the enable",
-                VR_RDY_DELAY.as_millis()
-            );
+                VR_RDY_TIMEOUT.as_millis()
+            ),
         }
+        // the output starts at VBOOT and stays there until a voltage is
+        // written with it on
+        let set = self.tps.set_vout(mv.min(VOUT_MAX_MV)).await?;
         let deadline = Instant::now() + VOUT_TIMEOUT;
         loop {
             Timer::after_millis(20).await;
@@ -136,6 +143,11 @@ impl Psu {
             // within 5 %
             if u32::from(vout.abs_diff(set)) * 20 <= u32::from(set) {
                 defmt::info!("VDD {=u16} mV", vout);
+                defmt::info!(
+                    "VR_RDY {=bool}, status {}",
+                    self.vr_rdy.is_high(),
+                    defmt::Debug2Format(&self.tps.get_status_word().await)
+                );
                 return Ok(set);
             }
             if Instant::now() >= deadline {

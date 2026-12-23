@@ -28,6 +28,7 @@ use embassy_rp::{
     pio_programs::ws2812::{PioWs2812, PioWs2812Program},
     uart::{BufferedInterruptHandler, BufferedUart, Config as UartConfig},
     usb,
+    watchdog::Watchdog,
 };
 use embassy_usb::UsbDevice;
 use postcard_rpc::server::{Dispatch, Server, impls::embassy_usb_v0_6::USB_FS_MAX_PACKET_SIZE};
@@ -84,6 +85,11 @@ async fn main(spawner: Spawner) {
     );
     let p = embassy_rp::init(Default::default());
 
+    let watchdog = Watchdog::new(p.WATCHDOG);
+    if let Some(reason) = watchdog.reset_reason() {
+        defmt::warn!("reset by the watchdog: {}", defmt::Debug2Format(&reason));
+    }
+
     // the chip's unique ID: the device's ID and serial number
     let unique_id = otp::get_chipid().unwrap_or(0);
     static SERIAL: StaticCell<[u8; 16]> = StaticCell::new();
@@ -93,7 +99,7 @@ async fn main(spawner: Spawner) {
     // the chips held in reset, their supply off, the lights off
     let resetn = Output::new(p.PIN_32, Level::Low);
     let pwr_en = Output::new(p.PIN_33, Level::Low);
-    let vr_rdy = Input::new(p.PIN_30, Pull::None);
+    let vr_rdy = Input::new(p.PIN_30, Pull::Up);
     let led_alive = Output::new(p.PIN_6, Level::High);
     let led_error = Led(Output::new(p.PIN_7, Level::High));
     let led_hashing = Led(Output::new(p.PIN_8, Level::High));
@@ -127,6 +133,7 @@ async fn main(spawner: Spawner) {
     let program = PioWs2812Program::new(&mut common);
     let ring = PioWs2812::new(&mut common, sm0, p.DMA_CH0, Irqs, p.PIN_45, &program);
 
+    bus::log_scan(bus).await;
     let psu = Psu::new(bus, pwr_en, vr_rdy).await;
     let hw = Hw {
         uart: AsicUart(uart),
@@ -159,7 +166,7 @@ async fn main(spawner: Spawner) {
     );
     spawner.spawn(usb_task(device).unwrap());
     spawner.spawn(supervisor::supervisor_task(bus::device(bus)).unwrap());
-    spawner.spawn(cooling::cooling_task(bus, led_alive).unwrap());
+    spawner.spawn(cooling::cooling_task(bus, led_alive, watchdog).unwrap());
     spawner.spawn(chain::chain_task(hw, server.sender()).unwrap());
 
     loop {

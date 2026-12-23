@@ -6,6 +6,7 @@ use embassy_rp::{
     peripherals::I2C1,
 };
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
+use embedded_hal_async::i2c::I2c as _;
 use static_cell::StaticCell;
 
 pub type Bus = I2c<'static, I2C1, Async>;
@@ -22,4 +23,18 @@ pub fn share(bus: Bus) -> &'static BusMutex {
 
 pub fn device(bus: &'static BusMutex) -> BoardI2c {
     I2cDevice::new(bus)
+}
+
+/// Logs the addresses that answer on the bus.
+pub async fn log_scan(bus: &'static BusMutex) {
+    let mut dev = device(bus);
+    let mut found = [0u8; 32];
+    let mut n = 0;
+    for addr in 0x08..0x78u8 {
+        if dev.read(addr, &mut [0u8]).await.is_ok() && n < found.len() {
+            found[n] = addr;
+            n += 1;
+        }
+    }
+    defmt::info!("I2C devices: {=[u8]:#04x}", found[..n]);
 }

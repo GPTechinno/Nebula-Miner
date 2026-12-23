@@ -5,9 +5,12 @@
 
 use core::convert::Infallible;
 
-use bm13xx_asic::Asic as _;
+use bm13xx_asic::{Asic as _, register::ChipIdentification};
 use bm13xx_chain::{Chain, Error};
-use bm13xx_protocol::response::ResponseType;
+use bm13xx_protocol::{
+    command::{Command as Cmd, Destination},
+    response::ResponseType,
+};
 use bm1370::{BM1370, BoardConfig};
 use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_rp::{
@@ -18,7 +21,8 @@ use embassy_rp::{
 use embassy_sync::{
     blocking_mutex::raw::CriticalSectionRawMutex, channel::Channel, signal::Signal,
 };
-use embassy_time::{Delay, Duration, Instant, Timer};
+use embassy_time::{Delay, Duration, Instant, Timer, with_timeout};
+use embedded_io_async::{Read as _, Write as _};
 use fugit::HertzU64;
 use nebula_hicd::{ChainConfig, ChainError, Job, Share, ShareTopic, StartResult};
 use postcard_rpc::{header::VarSeq, server::Sender};
@@ -26,7 +30,10 @@ use smart_leds::RGB8;
 
 use crate::{
     app::AppTx,
-    board::{ASIC_BAUDRATE, ASIC_CNT, ASIC_FAST_BAUDRATE, FREQ_MHZ, VDD_MV},
+    board::{
+        ASIC_BAUDRATE, ASIC_CNT, ASIC_FAST_BAUDRATE, DIE_SENSOR_TIMEOUT, FREQ_MHZ, RESET_ATTEMPTS,
+        RESET_HOLD, RESET_PULSE, VDD_MV,
+    },
     power::Psu,
     status,
     uart::AsicUart,
@@ -154,7 +161,7 @@ pub async fn chain_task(mut hw: Hw, sender: Sender<AppTx>) {
                     STARTED.signal(Err(ChainError::Power));
                     continue;
                 }
-                if status::overheat() {
+                if status::overheat() || status::fan_stopped() {
                     defmt::warn!("too hot to start");
                     STARTED.signal(Err(ChainError::Power));
                     continue;
@@ -178,6 +185,7 @@ pub async fn chain_task(mut hw: Hw, sender: Sender<AppTx>) {
 
 /// Reads the supply into the status.
 async fn telemetry(psu: &mut Psu) {
+    status::chain_seen();
     if !psu.ready() {
         return;
     }
@@ -188,6 +196,16 @@ async fn telemetry(psu: &mut Psu) {
             s.idd_ma = r.iout_ma;
         });
     }
+}
+
+/// Whether the chips must go off: overheating, no temperature from them, or
+/// no fan.
+fn unsafe_dies() -> bool {
+    if status::blind() {
+        defmt::error!("no die temperature: stopping");
+        return true;
+    }
+    status::overheat() || status::fan_stopped()
 }
 
 async fn power_off(hw: &mut Hw) {
@@ -219,6 +237,18 @@ async fn run(hw: &mut Hw, config: ChainConfig, sender: &Sender<AppTx>) -> (Optio
         return (None, false);
     }
     status::set_powered(true);
+    telemetry(&mut hw.psu).await;
+    // looked for with the supply up, which may feed it
+    let sensor = async {
+        while !status::die_sensor() {
+            Timer::after(POLL).await;
+        }
+    };
+    if with_timeout(DIE_SENSOR_TIMEOUT, sensor).await.is_err() {
+        defmt::error!("no die temperature sensor: not starting");
+        STARTED.signal(Err(ChainError::Power));
+        return (None, false);
+    }
     let Hw {
         uart,
         resetn,
@@ -226,11 +256,25 @@ async fn run(hw: &mut Hw, config: ChainConfig, sender: &Sender<AppTx>) -> (Optio
         lights,
     } = hw;
     uart.0.set_baudrate(ASIC_BAUDRATE);
-    let mut chain = match start(uart, resetn, &config, freq_mhz).await {
-        Ok(chain) => chain,
-        Err(e) => {
+    // the frequency ramp takes about a minute: watched meanwhile
+    let watch = async {
+        loop {
+            Timer::after(TELEMETRY_PERIOD).await;
+            telemetry(psu).await;
+            if unsafe_dies() {
+                return;
+            }
+        }
+    };
+    let mut chain = match select(start(uart, resetn, &config, freq_mhz), watch).await {
+        Either::First(Ok(chain)) => chain,
+        Either::First(Err(e)) => {
             defmt::error!("chain: {}", e);
             STARTED.signal(Err(e));
+            return (None, false);
+        }
+        Either::Second(()) => {
+            STARTED.signal(Err(ChainError::Power));
             return (None, false);
         }
     };
@@ -311,7 +355,7 @@ async fn run(hw: &mut Hw, config: ChainConfig, sender: &Sender<AppTx>) -> (Optio
             let dropped = chain.rx_dropped_bytes() as u32;
             status::update(|s| s.rx_dropped = dropped);
             telemetry(psu).await;
-            if status::overheat() {
+            if unsafe_dies() {
                 return (None, false);
             }
         }
@@ -320,6 +364,44 @@ async fn run(hw: &mut Hw, config: ChainConfig, sender: &Sender<AppTx>) -> (Optio
 
 type AsicChain<'a> = Chain<BM1370, &'a mut AsicUart, NoBusy, &'a mut Output<'static>, Delay>;
 
+/// Whether a chip answers a read of the identification.
+async fn answers(uart: &mut AsicUart) -> bool {
+    let mut buf = [0u8; 64];
+    // what the reset left on the line
+    while let Ok(Ok(_)) = with_timeout(Duration::from_millis(5), uart.read(&mut buf)).await {}
+    let cmd = Cmd::read_reg(ChipIdentification::ADDR, Destination::All);
+    if uart.write_all(&cmd).await.is_err() {
+        return false;
+    }
+    let mut any = false;
+    // the answers are left to the chain's own enumeration, which asks again
+    while let Ok(Ok(_)) = with_timeout(Duration::from_millis(200), uart.read(&mut buf)).await {
+        any = true;
+    }
+    any
+}
+
+/// Brings the chips out of reset, until one answers.
+async fn wake(uart: &mut AsicUart, resetn: &mut Output<'static>) {
+    Timer::after(RESET_HOLD).await;
+    for attempt in 1..=RESET_ATTEMPTS {
+        // out of reset the dies read only once a chip is set up
+        status::die_seen();
+        resetn.set_high();
+        for wait in [Duration::from_millis(10), RESET_HOLD] {
+            Timer::after(wait).await;
+            if answers(uart).await {
+                return;
+            }
+        }
+        defmt::warn!("no chip answers, attempt {=usize}", attempt);
+        if attempt < RESET_ATTEMPTS {
+            resetn.set_low();
+            Timer::after(RESET_PULSE).await;
+        }
+    }
+}
+
 /// Enumerates the chips and sets them up.
 async fn start<'a>(
     uart: &'a mut AsicUart,
@@ -327,6 +409,7 @@ async fn start<'a>(
     config: &ChainConfig,
     freq_mhz: u16,
 ) -> Result<AsicChain<'a>, ChainError> {
+    wake(uart, resetn).await;
     let mut chain = Chain::enumerate(bm1370(), uart, NoBusy, resetn, Delay)
         .await
         .map_err(|e| match e {
