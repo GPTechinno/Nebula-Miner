@@ -1,5 +1,21 @@
 {
   "nodes": {
+    "esp-rs-nix": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795121811,
+        "narHash": "sha256-+YC5J7rqdr13wmrxM6BflA7dL2M1AjEr94E0bXcuw+Q=",
+        "owner": "leighleighleigh",
+        "repo": "esp-rs-nix",
+        "rev": "b6aa61acd2c508d0bd3a16c1893f713f57cc04eb",
+        "type": "github"
+      },
+      "original": {
+        "owner": "leighleighleigh",
+        "repo": "esp-rs-nix",
+        "type": "github"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1796087880,
@@ -18,6 +34,7 @@
     },
     "root": {
       "inputs": {
+        "esp-rs-nix": "esp-rs-nix",
         "nixpkgs": "nixpkgs",
         "rust-overlay": "rust-overlay"
       }

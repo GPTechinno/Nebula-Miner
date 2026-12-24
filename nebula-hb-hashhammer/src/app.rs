@@ -4,10 +4,10 @@ use core::sync::atomic::{Ordering, compiler_fence};
 
 use embassy_rp::{peripherals::USB, usb};
 use embassy_sync::blocking_mutex::raw::ThreadModeRawMutex;
-use embassy_time::{Duration, with_timeout};
+use nebula_hashhammer::{Module, chain::SHARES, host, status};
 use nebula_hicd::{
     ChainConfig, ENDPOINT_LIST, GetInfoEndpoint, GetStatusEndpoint, GetUniqueIdEndpoint, Info, Job,
-    JobTopic, RebootToPicoBoot, StartChainEndpoint, StartResult, Status, StopChainEndpoint,
+    JobTopic, RebootToPicoBoot, ShareTopic, StartChainEndpoint, Status, StopChainEndpoint,
     TOPICS_IN_LIST, TOPICS_OUT_LIST,
 };
 use postcard_rpc::{
@@ -17,20 +17,15 @@ use postcard_rpc::{
         Sender, Server, SpawnContext,
         impls::embassy_usb_v0_6::{
             PacketBuffers,
-            dispatch_impl::{WireRxBuf, WireRxImpl, WireSpawnImpl, WireStorage, WireTxImpl},
+            dispatch_impl::{
+                WireRxBuf, WireRxImpl, WireSpawnImpl, WireStorage, WireTxImpl, spawn_fn,
+            },
         },
     },
 };
 use static_cell::ConstStaticCell;
 
-use crate::{
-    board::{ASIC, ASIC_CNT, BOARD},
-    chain::{self, Command},
-    status,
-};
-
-/// How long the chain has to stop before the boot loader takes over.
-const STOP_TIMEOUT: Duration = Duration::from_secs(5);
+use crate::module::Rp2040;
 
 pub struct Context {
     pub unique_id: u64,
@@ -67,7 +62,7 @@ define_dispatch! {
         | GetUniqueIdEndpoint   | blocking  | unique_id     |
         | RebootToPicoBoot      | async     | picoboot_reset|
         | GetInfoEndpoint       | blocking  | info          |
-        | StartChainEndpoint    | async     | start_chain   |
+        | StartChainEndpoint    | spawn     | start_chain   |
         | StopChainEndpoint     | async     | stop_chain    |
         | GetStatusEndpoint     | blocking  | status        |
     };
@@ -91,11 +86,15 @@ fn unique_id(ctx: &mut Context, _header: VarHeader, _arg: ()) -> u64 {
 /// the chips nor their supply. A chain that does not stop gets a plain restart
 /// instead, which turns its supply off.
 async fn picoboot_reset(_ctx: &mut Context, _header: VarHeader, _arg: ()) {
-    if with_timeout(STOP_TIMEOUT, stop()).await.is_err() {
+    if !host::stop().await {
         defmt::error!("the chain does not stop: restarting without the boot loader");
-        cortex_m::peripheral::SCB::sys_reset();
+        Rp2040::restart();
     }
     defmt::info!("restarting in the USB boot loader");
+    // it would end the boot loader too
+    embassy_rp::pac::WATCHDOG
+        .ctrl()
+        .modify(|w| w.set_enable(false));
     embassy_rp::rom_data::reset_to_usb_boot(0, 0);
     loop {
         compiler_fence(Ordering::SeqCst);
@@ -103,29 +102,22 @@ async fn picoboot_reset(_ctx: &mut Context, _header: VarHeader, _arg: ()) {
 }
 
 fn info(_ctx: &mut Context, _header: VarHeader, _arg: ()) -> Info<'static> {
-    Info {
-        version: env!("CARGO_PKG_VERSION"),
-        board: BOARD,
-        asic: ASIC,
-        asic_cnt: ASIC_CNT as u8,
-    }
+    host::info(env!("CARGO_PKG_VERSION"))
 }
 
-async fn start_chain(_ctx: &mut Context, _header: VarHeader, config: ChainConfig) -> StartResult {
-    chain::STARTED.reset();
-    chain::COMMANDS.send(Command::Start(config)).await;
-    chain::STARTED.wait().await
-}
-
-/// Stops the chain and waits for its supply to be off.
-async fn stop() {
-    chain::STOPPED.reset();
-    chain::COMMANDS.send(Command::Stop).await;
-    chain::STOPPED.wait().await
+/// A task of its own: the other requests are answered during the start.
+#[embassy_executor::task]
+async fn start_chain(_ctx: (), header: VarHeader, config: ChainConfig, sender: Sender<AppTx>) {
+    let result = host::start(config).await;
+    let _ = sender
+        .reply::<StartChainEndpoint>(header.seq_no, &result)
+        .await;
 }
 
 async fn stop_chain(_ctx: &mut Context, _header: VarHeader, _arg: ()) {
-    stop().await
+    if !host::stop().await {
+        defmt::error!("the chain does not stop");
+    }
 }
 
 fn status(_ctx: &mut Context, _header: VarHeader, _arg: ()) -> Status {
@@ -133,11 +125,16 @@ fn status(_ctx: &mut Context, _header: VarHeader, _arg: ()) -> Status {
 }
 
 fn job(_ctx: &mut Context, _header: VarHeader, job: Job, _sender: &Sender<AppTx>) {
-    // a clean job goes first, dropping the ones waiting
-    if job.clean {
-        chain::JOBS.clear();
-    }
-    if chain::JOBS.try_send(job).is_err() {
-        defmt::warn!("job {=u32} dropped", job.id);
+    host::job(job);
+}
+
+/// Sends the nonces the chips found to the control board.
+#[embassy_executor::task]
+pub async fn share_task(sender: Sender<AppTx>) {
+    let mut seq: u32 = 0;
+    loop {
+        let share = SHARES.receive().await;
+        seq = seq.wrapping_add(1);
+        let _ = sender.publish::<ShareTopic>(seq.into(), &share).await;
     }
 }

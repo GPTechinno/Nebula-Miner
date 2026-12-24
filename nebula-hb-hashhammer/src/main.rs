@@ -1,22 +1,13 @@
 //! Nebula hashboard firmware for the HashHammer 4x70 v2, an RP2040 in place
 //! of its 40-pin module: the board's four BM1370, run for a control board
-//! over USB with postcard-rpc (see `nebula-hicd`). The board's fan, sensors
-//! and LEDs are driven here too.
+//! over USB with postcard-rpc (see `nebula-hicd`). What the board does is in
+//! `nebula-hashhammer`; the RP2040's pins and its USB are here.
 
 #![no_std]
 #![no_main]
 
 mod app;
-mod board;
-mod bus;
-mod chain;
-mod cooling;
-mod diodes;
-mod expander;
-mod link;
-mod power;
-mod status;
-mod uart;
+mod module;
 
 use defmt::info;
 use embassy_executor::Spawner;
@@ -28,21 +19,28 @@ use embassy_rp::{
     peripherals::{I2C1, UART1, USB},
     uart::{BufferedInterruptHandler, BufferedUart, Config as UartConfig},
     usb,
+    watchdog::Watchdog,
 };
+use embassy_sync::mutex::Mutex;
 use embassy_usb::UsbDevice;
+use nebula_hashhammer::{
+    board,
+    bus::{self, BusMutex},
+    chain::{self, Hw},
+    cooling,
+    diodes::Diodes,
+    expander::{self, Expander},
+    link::Link,
+    power::Psu,
+};
 use pca9555::Pca9555;
 use postcard_rpc::server::{Dispatch, Server, impls::embassy_usb_v0_6::USB_FS_MAX_PACKET_SIZE};
 use static_cell::StaticCell;
 use {defmt_rtt as _, panic_probe as _};
 
 use crate::{
-    app::{AppDriver, AppServer, Context, Hashboard, PBUFS, STORAGE},
-    chain::Hw,
-    diodes::Diodes,
-    expander::Expander,
-    link::Link,
-    power::Psu,
-    uart::AsicUart,
+    app::{AppDriver, AppServer, Context, Hashboard, PBUFS, STORAGE, share_task},
+    module::{AsicUart, Dog, Rp2040},
 };
 
 bind_interrupts!(struct Irqs {
@@ -116,7 +114,8 @@ async fn main(spawner: Spawner) {
     i2c_config.sda_pullup = false;
     i2c_config.scl_pullup = false;
     let i2c = i2c::I2c::new_async(p.I2C1, p.PIN_3, p.PIN_2, Irqs, i2c_config);
-    let bus = bus::share(i2c);
+    static BUS: StaticCell<BusMutex<Rp2040>> = StaticCell::new();
+    let bus = BUS.init(Mutex::new(i2c));
 
     // the chips' serial line
     static TX_BUF: StaticCell<[u8; 256]> = StaticCell::new();
@@ -134,9 +133,9 @@ async fn main(spawner: Spawner) {
     );
 
     // the I/O expander's pins, each driven by one task
-    static EXPANDER: StaticCell<Expander> = StaticCell::new();
+    static EXPANDER: StaticCell<Expander<Rp2040>> = StaticCell::new();
     let pins = EXPANDER
-        .init(Pca9555::new(bus::device(bus), board::TCA9535))
+        .init(Pca9555::new(bus::device::<Rp2040>(bus), board::TCA9535))
         .split();
     let psu = Psu::new(
         bus,
@@ -149,6 +148,14 @@ async fn main(spawner: Spawner) {
         [pins.pin8, pins.pin9, pins.pin10, pins.pin11].map(|p| expander::Output::new(p, false));
     let diodes = Diodes::new(bus, selects);
 
+    let parts = cooling::Parts {
+        led: Some(led),
+        leds,
+        fan_alert: pins.pin7,
+        temp_alert: pins.pin12,
+        diodes,
+        watchdog: Dog::new(Watchdog::new(p.WATCHDOG)),
+    };
     let hw = Hw {
         bus,
         link,
@@ -176,8 +183,9 @@ async fn main(spawner: Spawner) {
         vkk,
     );
     spawner.spawn(usb_task(device).unwrap());
-    spawner.spawn(cooling::cooling_task(bus, led, leds, pins.pin7, pins.pin12, diodes).unwrap());
-    spawner.spawn(chain::chain_task(hw, server.sender()).unwrap());
+    spawner.spawn(cooling_task(bus, parts).unwrap());
+    spawner.spawn(chain_task(hw).unwrap());
+    spawner.spawn(share_task(server.sender()).unwrap());
 
     loop {
         // returns when the host goes away: wait for the next one
@@ -188,4 +196,13 @@ async fn main(spawner: Spawner) {
 #[embassy_executor::task]
 async fn usb_task(mut usb: UsbDevice<'static, AppDriver>) {
     usb.run().await;
+}
+#[embassy_executor::task]
+async fn cooling_task(bus: &'static BusMutex<Rp2040>, parts: cooling::Parts<Rp2040>) {
+    cooling::run(bus, parts).await
+}
+
+#[embassy_executor::task]
+async fn chain_task(hw: Hw<Rp2040>) {
+    chain::run(hw).await
 }

@@ -1180,7 +1180,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8d5439c4ad607c3c23abf66de8c8bf57ba8adcd1f129e699851a6e43935d339d"
 
 [[package]]
-name = "nebula-hb-hashhammer"
+name = "nebula-hashhammer"
 version = "0.1.0"
 dependencies = [
  "ads1x1x",
@@ -1188,17 +1188,11 @@ dependencies = [
  "bm13xx-asic",
  "bm13xx-chain",
  "bm13xx-protocol",
- "cortex-m",
- "cortex-m-rt",
  "defmt 1.2.0",
- "defmt-rtt",
  "embassy-embedded-hal",
- "embassy-executor",
  "embassy-futures",
- "embassy-rp",
  "embassy-sync 0.8.0",
  "embassy-time",
- "embassy-usb",
  "embedded-hal 1.0.0",
  "embedded-hal-async",
  "embedded-io-async 0.7.0",
@@ -1206,16 +1200,37 @@ dependencies = [
  "fugit",
  "nb 1.1.0",
  "nebula-hicd",
- "panic-probe",
  "pca9555",
  "pmbus-adapter",
- "portable-atomic",
- "postcard-rpc",
  "smbus-adapter",
- "static_cell",
  "tmp1075",
  "tmp464",
  "tps53647",
+]
+
+[[package]]
+name = "nebula-hb-hashhammer"
+version = "0.1.0"
+dependencies = [
+ "bm13xx-chain",
+ "cortex-m",
+ "cortex-m-rt",
+ "defmt 1.2.0",
+ "defmt-rtt",
+ "embassy-executor",
+ "embassy-rp",
+ "embassy-sync 0.8.0",
+ "embassy-time",
+ "embassy-usb",
+ "embedded-hal 1.0.0",
+ "embedded-io-async 0.7.0",
+ "nebula-hashhammer",
+ "nebula-hicd",
+ "panic-probe",
+ "pca9555",
+ "portable-atomic",
+ "postcard-rpc",
+ "static_cell",
 ]
 
 [[package]]

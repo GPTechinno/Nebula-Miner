@@ -8,6 +8,11 @@
       url = "github:oxalica/rust-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # The Xtensa Rust toolchain and GCC, for the ESP32-S3's firmware (`nix develop .#esp`).
+    esp-rs-nix = {
+      url = "github:leighleighleigh/esp-rs-nix";
+      flake = false;
+    };
   };
 
   outputs =
@@ -15,6 +20,7 @@
       self,
       nixpkgs,
       rust-overlay,
+      esp-rs-nix,
     }:
     let
       # The emulators' windows need Wayland.
@@ -37,6 +43,8 @@
             vulkan-loader
           ];
           fonts = "${pkgs.dejavu_fonts}/share/fonts/truetype";
+          # the ESP32-S3's Rust toolchain, its `cargo` straight on the PATH
+          esp-rs = pkgs.callPackage "${esp-rs-nix}/package.nix" { rustc-version = "1.100.0.0"; };
         in
         {
           default = pkgs.mkShell {
@@ -63,6 +71,25 @@
                 for effect in "float on" "center on"; do
                   hyprctl keyword windowrule "$effect, $rule" >/dev/null || true
                 done
+              fi
+            '';
+          };
+
+          # the ESP32-S3's firmware: `nix develop .#esp`, then `cargo run` in its crate
+          esp = pkgs.mkShell {
+            packages = [
+              esp-rs
+              # through the ESP32-S3's own USB JTAG
+              pkgs.probe-rs-tools
+              pkgs.just
+            ];
+            PROBE_RS_CHIP = "esp32s3";
+            PROBE_RS_PROTOCOL = "jtag";
+            # The app descriptor's build date and time come from SOURCE_DATE_EPOCH, which Nix sets
+            # to 1980-01-01: the time of the checked-out commit instead, still reproducible.
+            shellHook = ''
+              if epoch=$(git log -1 --format=%ct 2>/dev/null); then
+                export SOURCE_DATE_EPOCH="$epoch"
               fi
             '';
           };

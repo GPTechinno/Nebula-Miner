@@ -1,0 +1,40 @@
+[package]
+name = "nebula-hashhammer"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "The HashHammer 4x70 v2 hashboard: its chain, supply, cooling and sensors, whatever module drives it"
+
+[dependencies]
+ads1x1x = { version = "0.3", features = ["async"] }
+bm1370 = { version = "0.6", features = ["defmt"] }
+bm13xx-asic = { version = "0.6", features = ["defmt"] }
+bm13xx-chain = { version = "0.6", features = ["defmt"] }
+bm13xx-protocol = { version = "0.6", features = ["defmt"] }
+defmt = "1.2"
+embassy-embedded-hal = { version = "0.6", features = ["defmt"] }
+embassy-futures = "0.1.2"
+embassy-sync = { version = "0.8", features = ["defmt"] }
+embassy-time = { version = "0.5.2", features = ["defmt"] }
+embedded-hal = "1.0"
+embedded-hal-async = "1.0"
+embedded-io-async = "0.7"
+emc230x = { version = "0.8", features = ["defmt"] }
+fugit = "0.6"
+nb = "1"
+nebula-hicd = { path = "../nebula-hicd", features = ["defmt"] }
+pca9555 = "0.1"
+pmbus-adapter = "0.1"
+smbus-adapter = "0.1"
+tmp1075 = { version = "0.2", default-features = false, features = ["async", "defmt"] }
+tmp464 = { version = "0.1", default-features = false, features = ["async", "defmt-03"] }
+tps53647 = "0.1"
+
+# until the crates.io releases: smbus-adapter's block reads without their byte count
+# (and heapless 0.9), with the pmbus crates on them; a firmware on this crate takes the same
+[patch.crates-io]
+smbus-adapter = { git = "https://github.com/Georges760/smbus-adapter", branch = "update-deps-and-block-read" }
+pmbus-adapter = { git = "https://github.com/GPTechinno/pmbus-adapter", branch = "heapless-0.9" }
+# until eldruin/ads1x1x-rs#38 and #39 are released: async, and no conversion started by a
+# configuration write
+ads1x1x = { git = "https://github.com/Georges760/ads1x1x-rs", branch = "stack" }

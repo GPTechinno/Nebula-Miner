@@ -1,0 +1,17 @@
+[target.xtensa-esp32s3-none-elf]
+# the image and the RTT log go through the ESP32-S3's USB JTAG, on the module's USB-C port
+runner = "probe-rs run --chip esp32s3"
+rustflags = [
+  "-C", "link-arg=-Wl,-Tlinkall.x",
+  "-C", "link-arg=-nostartfiles",
+  "-C", "link-arg=-Tdefmt.x",
+]
+
+[build]
+target = "xtensa-esp32s3-none-elf"
+
+[unstable]
+build-std = ["core"]
+
+[env]
+DEFMT_LOG = "info"

@@ -3,7 +3,10 @@
 The Nebula hashboard firmware for the HashHammer 4x70 v2 (four BM1370 in parallel), with an RP2040
 in place of the 40-pin Linux module the board was made for: the control board drives it over USB
 (`nebula-hicd`), the board names itself (`HashHammer 4x70 v2`, 4 × BM1370) and runs its chain at
-its own supply and frequency (1.15 V, 600 MHz) unless told otherwise.
+its own supply and frequency (1.15 V, 600 MHz) unless told otherwise. What it does with the board is
+in [`nebula-hashhammer`](../nebula-hashhammer), which the ESP32-S3's firmware
+([`nebula-hb-hashhammer-s3`](../nebula-hb-hashhammer-s3)) shares; the RP2040's pins, watchdog and USB
+are here.
 
 ## Wiring a Pico to the module connector (J200)
 
@@ -35,20 +38,28 @@ TMP468 at 0x48 (the production revision's die sensor, with another expander pin 
 board is left alone. It sets the TCA9535 up, every output at its safe level first: the chips' I/O
 supplies (P15) and the regulator's enable (P16) low, its VR_RDY (P17) read, the four LEDs (P03 to
 P06, lit low: alive, hashing, overheat, chips powered) and the dies' diode multiplexer (P10 to
-P13). Then the TPS53647 at 0x71: VID table, three phases, VOUT_MAX 1.3 V, its over-temperature,
+P13). Then the TPS53647 at 0x71: VID table, three phases, VOUT_MAX 1.2 V, its over-temperature,
 input over-voltage and output over-current limits (1.1 × its IMAX).
 
-A chain start: the fan at full speed, the regulator's boot voltage and output set, the I/O supplies
-and the regulator enabled, VR_RDY and the output checked, then VLS_OE high, the chips enumerated and
-set up (their diodes routed out), 520 833 baud through `change_baudrate()`, the diodes' references
-taken, the frequency ramp (about a minute, watched: an overheat, the board's supply going or a
-stop command ends it), version rolling. Stopping: VLS_OE low, the chips in reset, the supplies off
-and their enables read back low.
+A chain start: the fan at full speed, and seen turning (no fan, no supply), the regulator's boot
+voltage and output set, the I/O supplies and the regulator enabled, VR_RDY and the output checked,
+then VLS_OE high, the chips held 5 s in reset under supply, enumerated (exactly four) and set up
+(their diodes routed out), 520 833 baud through `change_baudrate()`, the diodes' references taken,
+the frequency ramp, version rolling. It takes about a minute, during which the other requests are
+answered; a stop command, or anything that stops the chain, ends it. Stopping: VLS_OE low, the chips
+in reset, the supplies off and their enables read back low.
+
+What stops the chain, starting or running: a die or the board too hot, a die's temperature missing
+for 10 s, the fan stopped, the board's supply gone, even for a moment. The module's watchdog (5 s)
+is fed only while the cooling and chain tasks run, and the first thing the firmware does with a board
+is to turn its supplies off: they are enabled by the board's expander, which keeps them on when the
+module stops. The EMC2301's own watchdog turns the fan at full speed after 4 s without a word.
 
 The dies' temperatures: the multiplexer puts one chip's diode on the board's constant current, the
 ADS1115 reads its voltage (AIN0 − AIN1, ±1.024 V). Each diode's voltage is taken once against the
-TMP1075 while the chips idle, and kept: a colder board later gives new references, the colder the
-nearer the dies are to the board's sensor. The slope assumes the lowest band gap a diode's fit
+TMP1075 while the chips idle, once it no longer moves (chips still warm from their work would be
+read too cold ever after: up to a minute then), and kept: a colder board later gives new
+references, the colder the nearer the dies are to the board's sensor. The slope assumes the lowest band gap a diode's fit
 gives, so a die reads a little warmer rather than cooler. The fan (EMC2301 at 0x2F) keeps the
 hottest die at 55 °C (or the board at 45 °C before any die is read), at 30 % at least and full speed
 from 65 °C on a die, 70 °C on the board or 95 °C on the regulator; above 70 °C on a die or 75 °C on

@@ -5,21 +5,19 @@
 //!
 //! At a constant current a diode's voltage falls as it warms, at a slope
 //! set by how far it sits below silicon's band gap: each diode's voltage
-//! is taken once against the board's sensor while the chips idle, and its
-//! temperature follows from there.
+//! is taken once against the board's sensor while the chips idle, settled
+//! at the board's temperature, and its temperature follows from there.
 
 use core::cell::Cell;
 
 use ads1x1x::{Ads1x1x, DataRate16Bit, FullScaleRange, TargetAddr, channel, ic, mode};
-use embassy_sync::{
-    blocking_mutex::{Mutex, raw::CriticalSectionRawMutex},
-    signal::Signal,
-};
-use embassy_time::Timer;
+use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
+use embassy_time::{Duration, Instant, Timer};
 
 use crate::{
+    Module,
     board::{ADS1115_CONVERSION, ASIC_CNT, DIODE_MAX_V, DIODE_MIN_V, DIODE_SETTLE},
-    bus::{self, BoardI2c, BusMutex},
+    bus::{self, BoardI2c, BusError, BusMutex},
     expander::{self, Output},
 };
 
@@ -39,7 +37,7 @@ const BAND_GAP_V: f32 = 1.17;
 const CURVATURE_V_PER_K: f32 = 3.0 * 8.617e-5;
 const ZERO_C_IN_K: f32 = 273.15;
 
-type Adc = Ads1x1x<BoardI2c, ic::Ads1115, ic::Resolution16Bit, mode::OneShot>;
+type Adc<M> = Ads1x1x<BoardI2c<M>, ic::Ads1115, ic::Resolution16Bit, mode::OneShot>;
 
 /// A diode's voltage at a known temperature.
 #[derive(Clone, Copy)]
@@ -60,46 +58,72 @@ impl Reference {
     }
 }
 
-static REFERENCES: Mutex<CriticalSectionRawMutex, Cell<[Option<Reference>; ASIC_CNT]>> =
-    Mutex::new(Cell::new([None; ASIC_CNT]));
+#[derive(Clone, Copy)]
+struct References {
+    chips: [Option<Reference>; ASIC_CNT],
+    /// Taken on dies settled at the board's temperature.
+    settled: bool,
+}
 
-/// The chain task asks for the diodes to be taken against the board's
-/// sensor now; the answer: each one was read.
-pub static CALIBRATE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
-pub static CALIBRATED: Signal<CriticalSectionRawMutex, bool> = Signal::new();
+static REFERENCES: Mutex<CriticalSectionRawMutex, Cell<References>> =
+    Mutex::new(Cell::new(References {
+        chips: [None; ASIC_CNT],
+        settled: false,
+    }));
+
+/// The dies are settled once no diode's voltage moves by more than this, V
+/// (half a degree), between two readings this far apart.
+const STEADY_V: f32 = 0.001;
+pub const STEADY_FOR: Duration = Duration::from_secs(3);
+/// An older reading says nothing of now.
+const STALE: Duration = Duration::from_secs(10);
+
+/// What came of taking the diodes' references.
+#[derive(Clone, Copy, PartialEq, Eq, defmt::Format)]
+pub enum Calibration {
+    /// A diode cannot be read.
+    Unread,
+    /// The dies still cool or warm toward the board's temperature: to ask
+    /// again after [`STEADY_FOR`].
+    Settling,
+    Done,
+}
 
 /// A colder board than the references' by this much, °C, gives new ones.
 const COLDER_BY: f32 = 1.0;
 
 /// The ADS1115 answers.
-pub async fn present(bus: &'static BusMutex) -> bool {
-    Ads1x1x::new_ads1115(bus::device(bus), ADDRESS)
+pub async fn present<M: Module>(bus: &'static BusMutex<M>) -> bool {
+    Ads1x1x::new_ads1115(bus::device::<M>(bus), ADDRESS)
         .is_measurement_in_progress()
         .await
         .is_ok()
 }
 
 /// The multiplexer's selects and the ADC.
-pub struct Diodes {
-    bus: &'static BusMutex,
-    selects: [Output; ASIC_CNT],
-    adc: Adc,
+pub struct Diodes<M: Module> {
+    bus: &'static BusMutex<M>,
+    selects: [Output<M>; ASIC_CNT],
+    adc: Adc<M>,
+    /// The last voltages taken to calibrate, and when.
+    last: Option<(Instant, [f32; ASIC_CNT])>,
 }
 
-impl Diodes {
+impl<M: Module> Diodes<M> {
     /// `selects[i]` puts chip `i`'s diode on the current source; they rest
     /// low.
-    pub fn new(bus: &'static BusMutex, selects: [Output; ASIC_CNT]) -> Self {
+    pub fn new(bus: &'static BusMutex<M>, selects: [Output<M>; ASIC_CNT]) -> Self {
         Self {
             bus,
             selects,
-            adc: Ads1x1x::new_ads1115(bus::device(bus), ADDRESS),
+            adc: Ads1x1x::new_ads1115(bus::device::<M>(bus), ADDRESS),
+            last: None,
         }
     }
 
     /// The board connected: no diode selected, the ADC at its range and
     /// rate.
-    pub async fn connect(&mut self) -> Result<(), expander::Error> {
+    pub async fn connect(&mut self) -> Result<(), expander::Error<BusError<M>>> {
         for select in &mut self.selects {
             select.configure().await?;
         }
@@ -109,9 +133,7 @@ impl Diodes {
         Ok(())
     }
 
-    async fn set_up_adc(
-        &mut self,
-    ) -> Result<(), ads1x1x::Error<<BoardI2c as embedded_hal_async::i2c::ErrorType>::Error>> {
+    async fn set_up_adc(&mut self) -> Result<(), ads1x1x::Error<BusError<M>>> {
         self.adc
             .set_full_scale_range(FullScaleRange::Within1_024V)
             .await?;
@@ -119,7 +141,7 @@ impl Diodes {
     }
 
     /// Chip `chip`'s diode alone on the current source, or none.
-    async fn select(&mut self, chip: Option<usize>) -> Result<(), expander::Error> {
+    async fn select(&mut self, chip: Option<usize>) -> Result<(), expander::Error<BusError<M>>> {
         for (i, select) in self.selects.iter_mut().enumerate() {
             if Some(i) != chip {
                 select.set(false).await?;
@@ -142,7 +164,7 @@ impl Diodes {
                 Err(nb::Error::Other(_)) => break,
             }
         }
-        self.adc = Ads1x1x::new_ads1115(bus::device(self.bus), ADDRESS);
+        self.adc = Ads1x1x::new_ads1115(bus::device::<M>(self.bus), ADDRESS);
         let _ = self.set_up_adc().await;
         None
     }
@@ -168,18 +190,22 @@ impl Diodes {
         volts
     }
 
-    /// Takes each diode's voltage as at `celsius`, unless references taken
-    /// on a board as cold or colder are kept: the colder the board, the
-    /// nearer the dies are to its sensor. Whether all were read.
-    pub async fn calibrate(&mut self, celsius: f32) -> bool {
+    /// Takes each diode's voltage as at `celsius`, unless settled references
+    /// taken on a board as cold or colder are kept: the colder the board,
+    /// the nearer the dies are to its sensor. Dies still warm from their
+    /// work would be read too cold ever after: until they settle, what is
+    /// taken only serves for want of better.
+    pub async fn calibrate(&mut self, celsius: f32) -> Calibration {
         let volts = self.diodes().await;
-        if volts.iter().any(Option::is_none) {
+        let [Some(a), Some(b), Some(c), Some(d)] = volts else {
             defmt::warn!("diodes unread: {=?}", volts.map(|v| v.is_some()));
-            return false;
-        }
+            return Calibration::Unread;
+        };
+        let volts = [a, b, c, d];
         let kept = REFERENCES.lock(Cell::get);
-        if let Some(coldest) = kept.iter().flatten().map(|r| r.celsius).reduce(f32::min)
-            && kept.iter().all(Option::is_some)
+        let coldest = kept.chips.iter().flatten().map(|r| r.celsius);
+        if kept.settled
+            && let Some(coldest) = coldest.reduce(f32::min)
             && celsius > coldest - COLDER_BY
         {
             defmt::info!(
@@ -187,20 +213,37 @@ impl Diodes {
                 coldest,
                 celsius
             );
-            return true;
+            return Calibration::Done;
         }
-        defmt::info!(
-            "diodes at {=f32} °C: {=?} mV",
-            celsius,
-            volts.map(|v| v.map(|v| (v * 1000.0) as u16))
-        );
-        REFERENCES.lock(|r| r.set(volts.map(|v| v.map(|volts| Reference { volts, celsius }))));
-        true
+        let now = Instant::now();
+        let steady = self.last.replace((now, volts)).is_some_and(|(at, before)| {
+            (STEADY_FOR..STALE).contains(&(now - at))
+                && volts
+                    .iter()
+                    .zip(before)
+                    .all(|(v, before)| (v - before).abs() <= STEADY_V)
+        });
+        if steady || !kept.settled {
+            REFERENCES.lock(|r| {
+                r.set(References {
+                    chips: volts.map(|volts| Some(Reference { volts, celsius })),
+                    settled: steady,
+                })
+            });
+        }
+        let millivolts = volts.map(|v| (v * 1000.0) as u16);
+        if steady {
+            defmt::info!("diodes at {=f32} °C: {=?} mV", celsius, millivolts);
+            Calibration::Done
+        } else {
+            defmt::info!("diodes settling at {=f32} °C: {=?} mV", celsius, millivolts);
+            Calibration::Settling
+        }
     }
 
     /// Each die's temperature, in hundredths of °C, once calibrated.
     pub async fn read(&mut self) -> [Option<i16>; ASIC_CNT] {
-        let refs = REFERENCES.lock(Cell::get);
+        let refs = REFERENCES.lock(Cell::get).chips;
         if refs.iter().all(Option::is_none) {
             return [None; ASIC_CNT];
         }

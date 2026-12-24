@@ -3,12 +3,14 @@
 
 use core::{
     cell::Cell,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicU32, Ordering},
 };
 
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
+use embassy_time::Instant;
 use nebula_hicd::Status;
-use portable_atomic::AtomicU32;
+
+use crate::board::{MAX_BLIND, MAX_CHAIN_SILENCE};
 
 const IDLE: Status = Status {
     hashing: false,
@@ -36,6 +38,14 @@ static POWERED: AtomicBool = AtomicBool::new(false);
 /// A temperature went over its limit: the chain stops and stays off until
 /// it cools down.
 static OVERHEAT: AtomicBool = AtomicBool::new(false);
+/// The fan does not turn while the chips are powered: the chain stops.
+static FAN_STOPPED: AtomicBool = AtomicBool::new(false);
+/// When every die's temperature was last read, or the chips powered.
+static DIES_SEEN: Mutex<CriticalSectionRawMutex, Cell<Instant>> =
+    Mutex::new(Cell::new(Instant::MIN));
+/// When the chain task, which turns the supply off, last ran.
+static CHAIN_SEEN: Mutex<CriticalSectionRawMutex, Cell<Instant>> =
+    Mutex::new(Cell::new(Instant::MIN));
 
 pub fn get() -> Status {
     STATUS.lock(Cell::get)
@@ -51,7 +61,11 @@ pub fn update(f: impl FnOnce(&mut Status)) {
 
 pub fn set_linked(on: bool) {
     if on {
-        LINKS.fetch_add(1, Ordering::Relaxed);
+        // the chain task alone counts
+        LINKS.store(
+            LINKS.load(Ordering::Relaxed).wrapping_add(1),
+            Ordering::Relaxed,
+        );
     }
     LINKED.store(on, Ordering::Relaxed);
 }
@@ -64,6 +78,8 @@ pub fn link() -> Option<u32> {
 }
 
 pub fn set_powered(on: bool) {
+    dies_seen();
+    FAN_STOPPED.store(false, Ordering::Relaxed);
     POWERED.store(on, Ordering::Relaxed);
 }
 
@@ -77,4 +93,32 @@ pub fn set_overheat(hot: bool) {
 
 pub fn overheat() -> bool {
     OVERHEAT.load(Ordering::Relaxed)
+}
+
+pub fn set_fan_stopped() {
+    FAN_STOPPED.store(true, Ordering::Relaxed);
+}
+
+pub fn fan_stopped() -> bool {
+    FAN_STOPPED.load(Ordering::Relaxed)
+}
+
+/// Every die's temperature was read, or none can be yet.
+pub fn dies_seen() {
+    DIES_SEEN.lock(|c| c.set(Instant::now()));
+}
+
+/// The chips are powered and a die's temperature is missing for too long.
+pub fn blind() -> bool {
+    powered() && DIES_SEEN.lock(Cell::get).elapsed() > MAX_BLIND
+}
+
+/// The chain task runs.
+pub fn chain_seen() {
+    CHAIN_SEEN.lock(|c| c.set(Instant::now()));
+}
+
+/// The chain task ran lately.
+pub fn chain_alive() -> bool {
+    CHAIN_SEEN.lock(Cell::get).elapsed() < MAX_CHAIN_SILENCE
 }

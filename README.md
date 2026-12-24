@@ -17,6 +17,8 @@ endpoints per board, compatible with poststation).
 | `nebula-emu-common` | What the emulators share: the BM13xx chains on `bm13xx-model` (each chip's model from its crate), the I2C devices several hashboards carry (the TPS53647, through the `tps53647` crate's model, the TMP1075, the EMC2302) and what the boards' own devices are built on, the SK6812 read from its pin, the firmwares' defmt logs, real-time pacing, the windows' toolkit |
 | `nebula-hb-emberone-emu` | The emberOne/00 on `rp2040-rax`: the RP2040 running the hashboard firmware, its chain of BM1362, regulator, sensors and LED; `nebula-hb-emberone-emu` runs boards against `nebula-host` sessions and checks every share, in a window |
 | `nebula-hb-forgeaxe-emu` | The Braiins Forge Axe on `rp2350-rax`: the RP2350B running its hashboard firmware, its four BM1370, regulator, supervisor, sensors, fans and lights; boards run against `nebula-host` sessions, every share checked, in a window |
+| `nebula-hb-hashhammer-s3` | The same board with an ESP32-S3 (a BPI-Leaf-S3) in its module's place, its frames in COBS on the ESP32-S3's USB serial port; built in the flake's `esp` shell |
+| `nebula-hashhammer` | What both HashHammer firmwares do with the board: its bus and expander, regulator, diodes, fan, chain and safety stops, generic over the module's peripherals |
 | `nebula-hb-hashhammer-emu` | The HashHammer 4x70 v2 on `rp2040-rax`: the RP2040 in its module's place running its hashboard firmware, its four BM1370, regulator, expander, sensors and fan, its 12 V switchable; boards run against `nebula-host` sessions, every share checked, in a window |
 | `nebula-cb-emu` | The whole miner emulated, in a window: the NUCLEO-H743ZI2 on `stm32h7-rax` running `nebula-cb` (its OTG FS host, its Ethernet through a router to the host), emberOne/00 boards of `nebula-hb-emberone-emu` on a USB hub on its port, and a test Stratum V1 pool on the host that checks every share |
 | `nebula-cb-p4x` | The control board firmware for an M5Stack CoreP4X (ESP32-P4, esp-hal 1.3): up to three hashboards on its USB-C host port (the full-speed OTG), alone or behind a hub; the pool over Ethernet; a dashboard on its 480 × 480 screen |
@@ -52,6 +54,7 @@ libraries they open and the DejaVu fonts they embed at build time (`NEBULA_EMU_F
 cd nebula-hb-emberone && cargo build --release    # then: cargo run --release (probe-rs, an SWD probe)
 cd nebula-hb-forgeaxe && cargo build --release    # the same, on the RP2350's SWD
 cd nebula-hb-hashhammer && cargo build --release  # the same, on a Pico
+nix develop .#esp -c bash -c "cd nebula-hb-hashhammer-s3 && cargo run --release"  # on a BPI-Leaf-S3
 cd nebula-hb-nerdqaxe && cargo build --release    # the same, on a Pico
 cd nebula-cb && POOL_USER=<address>.<worker> cargo build --release    # cargo run: probe-rs, the ST-LINK
 cd nebula-cb-p4x && POOL_USER=<address>.<worker> cargo build --release    # cargo run: probe-rs, the ESP32-P4's USB JTAG

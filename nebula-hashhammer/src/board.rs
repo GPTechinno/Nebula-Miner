@@ -2,24 +2,25 @@
 //! their supply from a three-phase TPS53647, an I2C expander for the
 //! supplies' enables, the dies' diode multiplexer and the LEDs, an ADS1115
 //! reading the selected die's diode, a TMP1075 and an EMC2301 fan
-//! controller. The RP2040 sits where the board's 40-pin module goes (J200).
+//! controller. The module that drives it sits in its 40-pin connector:
 //!
-//! | Signal       | J200 | RP2040 |
-//! |--------------|------|--------|
-//! | chain TX     | 18   | GPIO8 (UART1 TX) |
-//! | chain RX     | 16   | GPIO9 (UART1 RX) |
-//! | chips' reset | 19   | GPIO10, active low |
-//! | VLS_OE       | 40   | GPIO11, the level shifter's enable |
-//! | SEL          | 33   | GPIO12, the board's bus from this module |
-//! | SR_CLK       | 29   | GPIO13, the board-select token's clock |
-//! | SR_DAT       | 31   | GPIO14, the token |
-//! | BUTTON       | 13   | GPIO15, high when pressed |
-//! | I2C SDA      | 27   | GPIO2 (I2C1 SDA) |
-//! | I2C SCL      | 28   | GPIO3 (I2C1 SCL) |
+//! | Signal       | J200 |
+//! |--------------|------|
+//! | chain TX, to the chips | 18 |
+//! | chain RX, from the chips | 16 |
+//! | chips' reset, active low | 19 |
+//! | VLS_OE, the level shifter's enable | 40 |
+//! | SEL, the board's bus from this module | 33 |
+//! | SR_CLK, the board-select token's clock | 29 |
+//! | SR_DAT, the token | 31 |
+//! | BUTTON, high when pressed (unused) | 13 |
+//! | I2C SDA | 27 |
+//! | I2C SCL | 28 |
 //!
-//! The RP2040 is powered by the USB host, not by the board: the board's
-//! 3.3 V shows on the I2C lines, pulled up by 100 kΩ, and nothing else is
-//! driven high while it is off.
+//! The module is not powered by the board: the board's 3.3 V shows on the
+//! I2C lines, pulled up by 100 kΩ, and nothing else is driven high while it
+//! is off. The supplies' enables are the expander's, on the board's own
+//! 3.3 V: they keep their level when the module restarts or goes away.
 
 use embassy_time::Duration;
 
@@ -60,7 +61,7 @@ pub const ASIC_FAST_BAUDRATE: u32 = 520_833;
 /// The regulator's phases: three power stages.
 pub const PHASES: tps53647::PhaseCount = tps53647::PhaseCount::Three;
 /// The highest supply the chips get, mV.
-pub const VOUT_MAX_MV: u16 = 1300;
+pub const VOUT_MAX_MV: u16 = 1200;
 /// The supply the regulator is left at while off, the VID table's floor, mV.
 pub const VOUT_PARK_MV: u16 = 250;
 /// The regulator's over-temperature fault and warning, °C.
@@ -72,8 +73,23 @@ pub const VIN_OV_FAULT_V: f32 = 14.0;
 pub const OC_FAULT_OVER_IMAX: f32 = 1.1;
 /// The output over-current warning, of the fault.
 pub const OC_WARN_OF_FAULT: f32 = 0.9;
-/// How long VR_RDY has after the regulator is enabled.
-pub const VR_RDY_DELAY: Duration = Duration::from_millis(10);
+/// How long VR_RDY has to rise after the regulator is enabled.
+pub const VR_RDY_TIMEOUT: Duration = Duration::from_millis(100);
+/// The regulator's efficiency, percent, which gives the input power from the
+/// output's.
+pub const EFFICIENCY_PCT: u32 = 90;
+
+/// How long the chips stay in reset once their supply is up, then how long
+/// they get before their first command.
+pub const RESET_HOLD: Duration = Duration::from_secs(5);
+/// How often the chips are reset and asked for before giving up.
+pub const RESET_ATTEMPTS: usize = 3;
+pub const RESET_PULSE: Duration = Duration::from_millis(100);
+
+/// The module restarts, which turns the chips' supply off, when the cooling
+/// task stops for this long, or the chain task for MAX_CHAIN_SILENCE more.
+pub const WATCHDOG: Duration = Duration::from_secs(5);
+pub const MAX_CHAIN_SILENCE: Duration = Duration::from_secs(8);
 
 /// The token's clock: each level held this long.
 pub const TOKEN_HALF_PERIOD: Duration = Duration::from_micros(50);
@@ -102,5 +118,13 @@ pub const FAN_FULL_BOARD: i16 = 70_00;
 pub const FAN_FULL_VRM: i16 = 95_00;
 /// The fan never runs slower than this, in percent.
 pub const FAN_MIN_PCT: u8 = 30;
+/// How long the chips may run without the temperature of each die.
+pub const MAX_BLIND: Duration = Duration::from_secs(10);
+/// The fan is stopped below this speed (a still one reads 480 RPM), after
+/// this many readings in a row, one a second.
+pub const FAN_STOPPED_RPM: u16 = 600;
+pub const FAN_STOPPED_READS: u8 = 4;
+/// How long the fan has to turn at full speed before the chips are powered.
+pub const FAN_SPIN_UP: Duration = Duration::from_secs(3);
 /// How often the sensors are read and the fan set.
 pub const COOLING_PERIOD: Duration = Duration::from_secs(1);

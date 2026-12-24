@@ -2,26 +2,26 @@
 //! this module, the boards' token ring selects this board on it, and
 //! VLS_OE lets the level shifter drive the chips' serial line and reset.
 
-use embassy_rp::gpio::Output;
+use core::convert::Infallible;
+
 use embassy_time::Timer;
+use embedded_hal::digital::OutputPin;
 
-use crate::board::{TOKEN_HALF_PERIOD, TOKEN_RING_CLEAR};
+use crate::{
+    board::{TOKEN_HALF_PERIOD, TOKEN_RING_CLEAR},
+    module::drive,
+};
 
-pub struct Link {
-    sel: Output<'static>,
-    vls_oe: Output<'static>,
-    sr_clk: Output<'static>,
-    sr_dat: Output<'static>,
+pub struct Link<O> {
+    sel: O,
+    vls_oe: O,
+    sr_clk: O,
+    sr_dat: O,
 }
 
-impl Link {
+impl<O: OutputPin<Error = Infallible>> Link<O> {
     /// Every line low: nothing drives the board.
-    pub fn new(
-        sel: Output<'static>,
-        vls_oe: Output<'static>,
-        sr_clk: Output<'static>,
-        sr_dat: Output<'static>,
-    ) -> Self {
+    pub fn new(sel: O, vls_oe: O, sr_clk: O, sr_dat: O) -> Self {
         let mut link = Self {
             sel,
             vls_oe,
@@ -33,9 +33,9 @@ impl Link {
     }
 
     async fn clock(&mut self) {
-        self.sr_clk.set_high();
+        drive(&mut self.sr_clk, true);
         Timer::after(TOKEN_HALF_PERIOD).await;
-        self.sr_clk.set_low();
+        drive(&mut self.sr_clk, false);
         Timer::after(TOKEN_HALF_PERIOD).await;
     }
 
@@ -43,32 +43,28 @@ impl Link {
     /// ring emptied, then a token clocked in, which this board, the first,
     /// keeps. The serial line stays off.
     pub async fn connect(&mut self) {
-        self.vls_oe.set_low();
-        self.sel.set_high();
-        self.sr_dat.set_low();
+        self.serial(false);
+        drive(&mut self.sel, true);
+        drive(&mut self.sr_dat, false);
         for _ in 0..TOKEN_RING_CLEAR {
             self.clock().await;
         }
-        self.sr_dat.set_high();
+        drive(&mut self.sr_dat, true);
         Timer::after(TOKEN_HALF_PERIOD).await;
         self.clock().await;
-        self.sr_dat.set_low();
+        drive(&mut self.sr_dat, false);
     }
 
     /// Every line low, for a board without supply.
     pub fn release(&mut self) {
-        self.vls_oe.set_low();
-        self.sel.set_low();
-        self.sr_clk.set_low();
-        self.sr_dat.set_low();
+        self.serial(false);
+        drive(&mut self.sel, false);
+        drive(&mut self.sr_clk, false);
+        drive(&mut self.sr_dat, false);
     }
 
     /// The level shifter drives the chips' serial line and reset, or not.
     pub fn serial(&mut self, on: bool) {
-        if on {
-            self.vls_oe.set_high();
-        } else {
-            self.vls_oe.set_low();
-        }
+        drive(&mut self.vls_oe, on);
     }
 }
