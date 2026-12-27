@@ -331,14 +331,14 @@ pub async fn set_up<'a>(
     Ok(chain)
 }
 
-/// What the chips' PLL makes of `khz`, within 1 MHz; `None` if it has no
-/// dividers for it.
+/// What the chips' PLL makes of `khz`; `None` if nothing within 1 MHz of it,
+/// where the driver takes the closest, which may be over it.
 fn pll_khz(khz: u32) -> Option<u32> {
     let crystal = HertzU64::MHz(25);
     let mut pll = Pll::default();
     pll.set_frequency(crystal, 0, HertzU64::kHz(u64::from(khz)), false);
     let made = pll.frequency(crystal, 0).to_kHz() as u32;
-    (made != 0).then_some(made)
+    (made.abs_diff(khz) < 1000).then_some(made)
 }
 
 /// The next frequency to ask the chips for, at most a step from `made`, which
