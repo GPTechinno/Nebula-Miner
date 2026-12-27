@@ -25,7 +25,7 @@ nebula-hicd = { path = "../nebula-hicd", features = ["defmt"] }
 nebula-host = { path = "../nebula-host", features = ["defmt"] }
 panic-probe = { version = "1.0", features = ["print-defmt"] }
 static_cell = "2.1.1"
-stratum-v1 = { version = "0.7.0", features = ["defmt"] }
+stratum-v1 = { version = "0.7.2", features = ["defmt"] }
 
 [profile.release]
 debug = 2

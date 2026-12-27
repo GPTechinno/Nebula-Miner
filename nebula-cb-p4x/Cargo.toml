@@ -45,7 +45,7 @@ heapless = "0.9"
 nebula-hicd = { path = "../nebula-hicd", features = ["defmt"] }
 nebula-host = { path = "../nebula-host", features = ["defmt"] }
 static_cell = "2.1.1"
-stratum-v1 = { version = "0.7.0", features = ["defmt", "alloc"] }
+stratum-v1 = { version = "0.7.2", features = ["defmt", "alloc"] }
 
 [build-dependencies]
 # renders the screen's glyphs
