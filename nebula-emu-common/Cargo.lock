@@ -256,9 +256,9 @@ dependencies = [
 
 [[package]]
 name = "bm13xx-model"
-version = "0.6.0"
+version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c0448588a00398ff10eeec49612a520dec27bb2fa40cfe5a667a4a6abf21961f"
+checksum = "915ea7bc89e0219bf9a0b104d0e6d3ff24803e32ab5da6c7eeebd6f3350bafde"
 dependencies = [
  "bm13xx-protocol",
  "sha2",

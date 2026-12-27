@@ -119,9 +119,9 @@ dependencies = [
 
 [[package]]
 name = "bm1370"
-version = "0.6.1"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a0144dcadaaa2a54edf837a80606be1f5af82ed4fb1ed088f97dcd692c68ffe5"
+checksum = "a5e5acbd8e10b117dc298f78303ab5c22859fad44de193e9b46389033e6daf0d"
 dependencies = [
  "bm13xx-asic",
  "bm13xx-protocol",
@@ -132,9 +132,9 @@ dependencies = [
 
 [[package]]
 name = "bm13xx-asic"
-version = "0.6.3"
+version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e63773603e27d08b564042b558e0fe1fc43a8c481fbb1f6769a3f426b90ed999"
+checksum = "041b5372f3ded9859c57bda1efca823644553f9f8ef6f4a934c3fae44a2b71d6"
 dependencies = [
  "bm13xx-protocol",
  "defmt 1.2.0",
@@ -144,9 +144,9 @@ dependencies = [
 
 [[package]]
 name = "bm13xx-chain"
-version = "0.6.2"
+version = "0.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7fdbc81925a8f2385220c2bc78e261919c6ce81a55aa2bc7e66f4f1c8633a0ed"
+checksum = "46d1bf71b09c31e94626b3d2dba635c5022716e8b5e9d8a89c6a5592765e2e30"
 dependencies = [
  "bm13xx-asic",
  "bm13xx-protocol",
@@ -157,6 +157,7 @@ dependencies = [
  "embedded-io-async 0.7.0",
  "fugit 0.6.0",
  "heapless 0.9.4",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -234,6 +235,15 @@ name = "cpubits"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "15b85f9c39137c3a891689859392b1bd49812121d0d61c9caf00d46ed5ce06ae"
+
+[[package]]
+name = "cpufeatures"
+version = "0.2.17"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "59ed5838eebb26a2bb2e58f6d5b5316989ae9d08bab10e0e6d103e656d1b0280"
+dependencies = [
+ "libc",
+]
 
 [[package]]
 name = "cpufeatures"
@@ -881,7 +891,7 @@ dependencies = [
  "esp-metadata-generated",
  "esp-rom-sys",
  "jiff",
- "sha2",
+ "sha2 0.11.3",
  "strum",
 ]
 
@@ -1704,7 +1714,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0fa31d631f2b2cb2a544d0aa321ce847a94764d701ca2becc411138b93d49cd"
 dependencies = [
  "cpubits",
- "cpufeatures",
+ "cpufeatures 0.3.2",
  "universal-hash",
  "zeroize",
 ]
@@ -2042,12 +2052,23 @@ dependencies = [
 
 [[package]]
 name = "sha2"
+version = "0.10.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283"
+dependencies = [
+ "cfg-if",
+ "cpufeatures 0.2.17",
+ "digest 0.10.7",
+]
+
+[[package]]
+name = "sha2"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
 dependencies = [
  "cfg-if",
- "cpufeatures",
+ "cpufeatures 0.3.2",
  "digest 0.11.3",
 ]
 
