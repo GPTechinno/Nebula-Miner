@@ -16,6 +16,8 @@ use nebula_hashhammer::module::{self, Module};
 /// The bus's pins: SDA on GPIO10, SCL on GPIO47.
 const SDA: u32 = 1 << 10;
 const SCL: u32 = 1 << (47 - 32);
+/// The serial line's TX pin, GPIO37.
+const TX: u32 = 1 << (37 - 32);
 
 pub struct Esp32S3;
 
@@ -28,6 +30,15 @@ impl Module for Esp32S3 {
     fn bus_lines_high() -> bool {
         let gpio = GPIO::regs();
         gpio.in_().read().bits() & SDA != 0 && gpio.in1().read().bits() & SCL != 0
+    }
+
+    fn drive_tx(on: bool) {
+        let gpio = GPIO::regs();
+        if on {
+            gpio.enable1_w1ts().write(|w| unsafe { w.bits(TX) });
+        } else {
+            gpio.enable1_w1tc().write(|w| unsafe { w.bits(TX) });
+        }
     }
 
     fn restart() -> ! {

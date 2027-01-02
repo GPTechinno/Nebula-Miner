@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use nebula_emu_common::logs::Logs;
 use nebula_hb_hashhammer_emu::{
-    hashhammer::HashHammer,
+    hashhammer::{HashHammer, Pins},
     view::{BoardView, Viewer},
 };
 use nebula_hicd::Job;
@@ -24,6 +24,8 @@ use sha2::{Digest, Sha256};
 use crate::Options;
 
 const PS_PER_MS: u64 = 1_000_000_000;
+/// What a die that runs away gains, °C.
+const RUNAWAY: f64 = 200.0;
 
 /// What the control board's side of a board did.
 #[derive(Clone, Debug, Default)]
@@ -45,6 +47,7 @@ struct Slot {
     session: Session,
     logs: Logs,
     viewer: Viewer,
+    pins: Pins,
     jobs: HashMap<u32, Job>,
     next_job_ms: Option<u64>,
     host: HostView,
@@ -58,6 +61,8 @@ pub struct Rig {
     /// Every board's 12 V goes off, then on again, at these ms.
     supply_off: Option<u64>,
     supply_on: Option<u64>,
+    /// When the first chip's die runs away.
+    hot_die: Option<u64>,
     ms: u64,
 }
 
@@ -89,7 +94,9 @@ impl Rig {
         let elf = std::fs::read(&o.elf).map_err(|e| format!("{}: {e}", o.elf))?;
         let mut slots = Vec::new();
         for b in 0..o.boards {
-            let mut board = HashHammer::new(rom.clone(), &elf, 0xD7F0_4A70_0000_0000 + b as u64)?;
+            let mut board =
+                HashHammer::new(o.model, rom.clone(), &elf, 0xD7F0_4A70_0000_0000 + b as u64)?;
+            board.open_diode = o.open_diode;
             board.chip.set_fast(o.fast);
             board.trace_uart = o.trace_uart;
             board.chain.set_easy_bits(o.easy_bits);
@@ -99,6 +106,7 @@ impl Rig {
                 session: Session::new(o.config),
                 logs: Logs::new(&elf)?,
                 viewer: Viewer::default(),
+                pins: Pins::default(),
                 jobs: HashMap::new(),
                 next_job_ms: None,
                 host: HostView::default(),
@@ -115,6 +123,7 @@ impl Rig {
             job_ms: o.job_ms,
             supply_off: o.supply_off,
             supply_on: o.supply_on,
+            hot_die: o.hot_die,
             ms: 0,
         })
     }
@@ -150,12 +159,45 @@ impl Rig {
                 }
             }
         }
+        if self.hot_die == Some(self.ms) {
+            out.push(format!(
+                "{:>10.3} ms  emu: every board's first die runs away",
+                self.ms as f64
+            ));
+            for slot in &mut self.slots {
+                slot.board.extra_heat = RUNAWAY;
+            }
+        }
         for (b, slot) in self.slots.iter_mut().enumerate() {
             if let Some(event) = slot.board.run_for(PS_PER_MS) {
                 return Err(format!("board {b} stopped: {event:?}"));
             }
             let now_ms = slot.board.chip.now() / PS_PER_MS;
             let t = slot.board.chip.now() as f64 / PS_PER_MS as f64;
+            let (pins, was) = (slot.board.pins(), slot.pins);
+            slot.pins = pins;
+            for (on, before, what) in [
+                (
+                    pins.alarm,
+                    was.alarm,
+                    "a die is above its sensor's second limit",
+                ),
+                (
+                    pins.fed,
+                    was.fed,
+                    "the module feeds the board without its 12 V",
+                ),
+                (
+                    pins.conflict,
+                    was.conflict,
+                    "the expander drives a pin of the board's",
+                ),
+            ] {
+                if on != before {
+                    let no = if on { "" } else { "no longer: " };
+                    out.push(format!("{t:>10.3} ms  [{b}] emu: {no}{what}"));
+                }
+            }
             if let Some(rtt) = slot.logs.rtt() {
                 let bytes = slot.board.chip.rtt_read(rtt, 0);
                 for line in slot.logs.decode(&bytes) {

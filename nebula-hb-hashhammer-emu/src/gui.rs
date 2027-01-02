@@ -1,5 +1,5 @@
-//! A HashHammer's card in a window (BLIT), drawn: its board with the four
-//! chips in a row coloured by their dies' temperature, the RP2040 module in
+//! A HashHammer's card in a window (BLIT), drawn: its board with its
+//! four or eight chips coloured by their dies' temperature, the RP2040 module in
 //! its connector with its LED, the board's four LEDs, the regulator's
 //! stages, the fan; what it measures and does under the drawing.
 
@@ -12,7 +12,6 @@ use nebula_emu_common::gui::{
 };
 use nebula_emu_common::view::si;
 
-use crate::hashhammer::FAN_MAX_RPM;
 use crate::view::BoardView;
 
 /// The drawing's height over its width.
@@ -63,8 +62,9 @@ fn drawing(ui: Ui<'_>, view: &BoardView, side: f32) {
         );
     }
 
-    // the board's four LEDs
-    for (i, lit) in view.pins.leds.into_iter().enumerate() {
+    // the board's LEDs: a v3 has the first two
+    let leds = if view.model.is_v3() { 2 } else { 4 };
+    for (i, lit) in view.pins.leds.into_iter().take(leds).enumerate() {
         let x = mx + mw + 0.04 * s + i as f32 * 2.4 * dot;
         let y = my + 0.2 * mh;
         if lit {
@@ -91,14 +91,19 @@ fn drawing(ui: Ui<'_>, view: &BoardView, side: f32) {
     label(
         &mut pcb,
         (mx + mw + 0.04 * s, my + 0.55 * mh, 0.35 * s, size * 1.4),
-        if on { &state } else { "no 12 V" },
+        match (on, view.pins.alarm) {
+            (false, _) => "no 12 V",
+            (true, true) => "die too hot",
+            (true, false) => &state,
+        },
         size * 0.85,
-        if on { MUTED } else { BAD },
+        if on && !view.pins.alarm { MUTED } else { BAD },
     );
 
-    // the regulator's three stages along the top
+    // the regulator's stages along the top
+    let phases = view.model.phases();
     let powered = view.vdd > 0.0;
-    for k in 0..3 {
+    for k in 0..phases {
         let w = 0.07 * s;
         let x = 0.55 * s + k as f32 * (w + 0.02 * s);
         block(
@@ -115,30 +120,34 @@ fn drawing(ui: Ui<'_>, view: &BoardView, side: f32) {
     label(
         &mut pcb,
         (0.55 * s, 0.27 * h, 0.3 * s, size * 1.4),
-        "TPS53647 × 3 phases",
+        &format!("TPS53647 × {phases} phases"),
         size * 0.8,
         MUTED,
     );
 
-    // the four chips in a row, ASIC4 on the left to ASIC1, the chain's
-    // first, on the right
+    // the chips, four to a row, the chain's first at the top right; two rows
+    // of flatter ones on the larger board
     let chip = 0.15 * s;
     let gap = (0.78 * s - 4.0 * chip) / 3.0;
-    for slot in 0..4 {
-        let i = 3 - slot;
-        let x = 0.03 * s + slot as f32 * (chip + gap);
-        let y = 0.42 * h;
-        let t = view.die_temps[i];
+    let tall = if view.die_temps.len() > 4 {
+        0.24 * h
+    } else {
+        chip
+    };
+    for (i, &t) in view.die_temps.iter().enumerate() {
+        let (row, column) = (i / 4, 3 - i % 4);
+        let x = 0.03 * s + column as f32 * (chip + gap);
+        let y = 0.42 * h + row as f32 * (tall + 0.04 * h);
         let chip_on = view.vdd > 0.0;
         block(
             &mut pcb,
-            (x, y, chip, chip),
+            (x, y, chip, tall),
             if chip_on { heat(t, HOT) } else { UNLIT },
             4.0,
         );
         label(
             &mut pcb,
-            (x + 0.06 * chip, y + 0.1 * chip, chip, size * 1.4),
+            (x + 0.06 * chip, y + 0.1 * tall, chip, size * 1.4),
             &format!("BM1370 #{i}"),
             size * 0.85,
             DARK,
@@ -146,7 +155,7 @@ fn drawing(ui: Ui<'_>, view: &BoardView, side: f32) {
         if chip_on {
             label(
                 &mut pcb,
-                (x + 0.06 * chip, y + 0.5 * chip, chip, size * 1.6),
+                (x + 0.06 * chip, y + 0.5 * tall, chip, size * 1.6),
                 &format!("{t:.0} °C"),
                 size * 1.2,
                 DARK,
@@ -157,7 +166,7 @@ fn drawing(ui: Ui<'_>, view: &BoardView, side: f32) {
     // the fan
     let fan = 0.12 * s;
     let (fx, fy) = (0.845 * s, 0.42 * h);
-    let speed = view.fan_rpm / FAN_MAX_RPM;
+    let speed = view.fan_rpm / view.model.fan_max_rpm();
     block(
         &mut pcb,
         (fx, fy, fan, fan),
@@ -245,6 +254,7 @@ pub fn board_card(
         view.hottest_die()
     );
     let regulator = format!("{:.1} °C regulator", view.vrm_temp);
+    let chips = view.die_temps.len();
     let mut lines = vec![(
         format!(
             "VDD {:.3} V  {:.1} A  {:.0} W  (VIN {:.1} V)",
@@ -267,9 +277,9 @@ pub fn board_card(
             if view.hashing {
                 format!("{:.0} MHz  {}", view.freq_mhz, si(view.nominal, "H/s"))
             } else if view.vdd > 0.0 {
-                "4 × BM1370 powered, no job".into()
+                format!("{chips} × BM1370 powered, no job")
             } else {
-                "4 × BM1370 off".into()
+                format!("{chips} × BM1370 off")
             },
             if view.hashing { TEXT } else { MUTED },
         ),

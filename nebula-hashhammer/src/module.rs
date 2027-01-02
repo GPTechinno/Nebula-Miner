@@ -21,6 +21,10 @@ pub trait Module: 'static {
     /// SDA and SCL are both high now.
     fn bus_lines_high() -> bool;
 
+    /// The serial line's TX, which idles high, drives the board, or floats:
+    /// a board without supply must not be fed through it.
+    fn drive_tx(on: bool);
+
     /// Restarts the firmware.
     fn restart() -> !;
 }

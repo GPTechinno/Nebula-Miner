@@ -4,20 +4,23 @@ use embassy_time::{Duration, with_timeout};
 use nebula_hicd::{ChainConfig, Info, Job, StartResult};
 
 use crate::{
-    board::{ASIC, ASIC_CNT, BOARD},
+    board::{ASIC, BOARD, Model},
     chain::{COMMANDS, Command, JOBS, STARTED, STOPPED},
+    status,
 };
 
 /// How long the chain has to stop.
 const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// The board, run by the firmware `version`.
+/// The board, run by the firmware `version`; no chip counted until its
+/// supply has come up once and told which board it is.
 pub fn info(version: &'static str) -> Info<'static> {
+    let model = status::model();
     Info {
         version,
-        board: BOARD,
+        board: model.map_or(BOARD, Model::name),
         asic: ASIC,
-        asic_cnt: ASIC_CNT as u8,
+        asic_cnt: model.map_or(0, Model::asic_cnt) as u8,
     }
 }
 

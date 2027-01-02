@@ -1665,7 +1665,20 @@ checksum = "8dbfaa67a76e2623580df07d6bb5e7956c0a4bae4b418314083a9c619bd66627"
 dependencies = [
  "manyhow",
  "proc-macro2",
- "pulldown-cmark",
+ "pulldown-cmark 0.11.3",
+ "quote",
+ "syn 1.0.109",
+]
+
+[[package]]
+name = "maybe-async-cfg2"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9df1f5459b0b8b64cccd0986c29cce07056b3351828eeee9008674aaf4e3de28"
+dependencies = [
+ "manyhow",
+ "proc-macro2",
+ "pulldown-cmark 0.13.6",
  "quote",
  "syn 1.0.109",
 ]
@@ -1785,6 +1798,7 @@ dependencies = [
  "nebula-host",
  "rp2040-rax",
  "sha2 0.11.3",
+ "tmp464",
 ]
 
 [[package]]
@@ -2469,6 +2483,17 @@ name = "pulldown-cmark"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "679341d22c78c6c649893cbd6c3278dcbe9fc4faa62fea3a9296ae2b50c14625"
+dependencies = [
+ "bitflags 2.13.2",
+ "memchr",
+ "unicase",
+]
+
+[[package]]
+name = "pulldown-cmark"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3db2be46835f013dd3f4fa7f5f7402c537787b54ebb6fe2b94bbdd7e2669bb7b"
 dependencies = [
  "bitflags 2.13.2",
  "memchr",
@@ -3176,6 +3201,17 @@ dependencies = [
  "displaydoc",
  "serde_core",
  "zerovec",
+]
+
+[[package]]
+name = "tmp464"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cf8f086485b9433c1520f4fd76f5c9425122282b3ba4809a1673debfb1cf345b"
+dependencies = [
+ "embedded-hal",
+ "i2c-target",
+ "maybe-async-cfg2",
 ]
 
 [[package]]

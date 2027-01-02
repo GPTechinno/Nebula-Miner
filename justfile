@@ -13,7 +13,7 @@ run:
 # (`--headless --ms 5000`, `--boards 3`).
 # `forgeaxe`: Forge Axe hashboards running nebula-hb-forgeaxe on the RP2350, each driven as a
 # control board drives it, every share checked (`--boards 2`, `--easy-bits 16`, `--headless`).
-# `hashhammer`: HashHammer 4x70 v2 hashboards running nebula-hb-hashhammer on an RP2040 in their
+# `hashhammer`: HashHammer hashboards (`--board 4x70-v2`, `4x70-v3`, `8x70-v3`) running nebula-hb-hashhammer on an RP2040 in their
 # module's place, booted by the RP2040's boot ROM, the same (`--supply-off MS --supply-on MS`).
 # `nerdqaxe`: NerdQAxe++ hashboards running nebula-hb-nerdqaxe on a Pico in their display module's
 # place, booted by the RP2040's boot ROM, the same.

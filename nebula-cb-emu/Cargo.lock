@@ -1902,6 +1902,7 @@ dependencies = [
  "nebula-host",
  "rp2040-rax",
  "sha2 0.11.3",
+ "tmp464",
 ]
 
 [[package]]
@@ -3419,6 +3420,7 @@ version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8f086485b9433c1520f4fd76f5c9425122282b3ba4809a1673debfb1cf345b"
 dependencies = [
+ "embedded-hal",
  "i2c-target",
  "maybe-async-cfg2",
 ]

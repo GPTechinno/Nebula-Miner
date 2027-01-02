@@ -3,7 +3,7 @@ name = "nebula-hb-hashhammer-s3"
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
-description = "Nebula hashboard firmware for the HashHammer 4x70 v2, driven by an ESP32-S3 (a BPI-Leaf-S3) in its module connector"
+description = "Nebula hashboard firmware for the HashHammer (4x70 v2, 4x70 v3, 8x70 v3), driven by an ESP32-S3 (a BPI-Leaf-S3) in its module connector"
 
 [dependencies]
 bm13xx-chain = { version = "0.6", features = ["defmt"] }

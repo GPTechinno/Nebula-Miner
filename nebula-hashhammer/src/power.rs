@@ -1,6 +1,7 @@
 //! The chips' supply: a TPS53647 on PMBus in VID mode (`tps53647`), enabled
 //! with the chips' I/O supplies through two of the expander's outputs; a
-//! third pin of the expander reads its VR_RDY.
+//! third pin of the expander reads its VR_RDY. A v3 has the regulator's
+//! enable and its VR_RDY the other way round from a v2.
 
 use embassy_time::{Duration, Instant, Timer};
 use pmbus_adapter::PmbusAdaptor;
@@ -10,11 +11,11 @@ use tps53647::{ADDRESSES, DEVICE_CODE, Tps53647};
 use crate::{
     Module,
     board::{
-        EFFICIENCY_PCT, OC_FAULT_OVER_IMAX, OC_WARN_OF_FAULT, OT_FAULT_C, OT_WARN_C, PHASES,
+        EFFICIENCY_PCT, Model, OC_FAULT_OVER_IMAX, OC_WARN_OF_FAULT, OT_FAULT_C, OT_WARN_C,
         TPS53647, VIN_OV_FAULT_V, VOUT_MAX_MV, VOUT_PARK_MV, VR_RDY_TIMEOUT,
     },
     bus::{self, BoardI2c, BusError, BusMutex},
-    expander::{self, Input, Output},
+    expander::{self, Output},
 };
 
 /// How long the output has to reach its voltage.
@@ -28,7 +29,7 @@ const IMAX_MIN_A: u8 = 40;
 pub enum Error<E> {
     Regulator(tps53647::Error<E>),
     Expander(expander::Error<E>),
-    /// No regulator answers.
+    /// No regulator answers, or no board was connected.
     Absent,
     /// VR_RDY did not rise.
     NotReady,
@@ -63,10 +64,13 @@ pub struct Reading {
 pub struct Psu<M: Module> {
     bus: &'static BusMutex<M>,
     tps: Tps53647<BoardI2c<M>>,
-    /// The chips' I/O supplies' enable, and the regulator's.
+    /// The chips' I/O supplies' enable.
     io_enable: Output<M>,
-    buck_enable: Output<M>,
-    vr_rdy: Input<M>,
+    /// The regulator's enable on a v2, its VR_RDY on a v3.
+    p16: Output<M>,
+    /// The other way round.
+    p17: Output<M>,
+    model: Option<Model>,
     /// Set up: VID table checked, phases and limits written.
     ready: bool,
 }
@@ -92,27 +96,48 @@ fn regulator<M: Module>(bus: &'static BusMutex<M>, addr: u8) -> Tps53647<BoardI2
 }
 
 impl<M: Module> Psu<M> {
-    /// `io_enable` and `buck_enable` rest low.
+    /// The expander's P15, P16 and P17, which rest low.
     pub fn new(
         bus: &'static BusMutex<M>,
         io_enable: Output<M>,
-        buck_enable: Output<M>,
-        vr_rdy: Input<M>,
+        p16: Output<M>,
+        p17: Output<M>,
     ) -> Self {
         Self {
             bus,
             tps: regulator::<M>(bus, TPS53647),
             io_enable,
-            buck_enable,
-            vr_rdy,
+            p16,
+            p17,
+            model: None,
             ready: false,
         }
     }
 
+    /// The regulator's enable, and its VR_RDY.
+    fn buck(&mut self) -> (&mut Output<M>, &mut Output<M>) {
+        if self.model.is_some_and(Model::is_v3) {
+            (&mut self.p17, &mut self.p16)
+        } else {
+            (&mut self.p16, &mut self.p17)
+        }
+    }
+
     /// The board connected: its enables driven low.
-    pub async fn connect(&mut self) -> Result<(), expander::Error<BusError<M>>> {
-        self.buck_enable.configure().await?;
+    pub async fn connect(&mut self, model: Model) -> Result<(), expander::Error<BusError<M>>> {
+        self.model = Some(model);
+        self.disable().await
+    }
+
+    /// The enables driven low, level and direction.
+    async fn disable(&mut self) -> Result<(), expander::Error<BusError<M>>> {
+        self.buck().0.configure().await?;
         self.io_enable.configure().await
+    }
+
+    /// The regulator holds its output up, or does not tell.
+    pub async fn output_up(&mut self) -> bool {
+        self.buck().1.is_high().await.unwrap_or(true)
     }
 
     pub fn ready(&self) -> bool {
@@ -127,6 +152,9 @@ impl<M: Module> Psu<M> {
     /// Finds and checks the regulator and writes its phases and limits, its
     /// output parked at the table's floor.
     pub async fn init(&mut self) -> Result<(), Error<BusError<M>>> {
+        let Some(model) = self.model else {
+            return Err(Error::Absent);
+        };
         let Some(addr) = find::<M>(self.bus).await else {
             defmt::warn!("no TPS53647");
             return Err(Error::Absent);
@@ -141,14 +169,17 @@ impl<M: Module> Psu<M> {
         }
         let table = self.tps.init().await?;
         let vboot = self.tps.get_vboot().await?;
-        self.tps.set_phase_count(PHASES).await?;
+        self.tps.set_phase_count(model.phases()).await?;
+        if let Some(imax) = model.imax() {
+            self.tps.set_imax(imax).await?;
+        }
         self.tps.set_vout_max(VOUT_MAX_MV).await?;
         self.tps.set_ot_fault_limit(OT_FAULT_C).await?;
         self.tps.set_ot_warn_limit(OT_WARN_C).await?;
         self.tps.set_vin_ov_fault_limit(VIN_OV_FAULT_V).await?;
         let imax = self.tps.get_imax().await?;
         if imax >= IMAX_MIN_A {
-            let fault = f32::from(imax) * OC_FAULT_OVER_IMAX;
+            let fault = (f32::from(imax) * OC_FAULT_OVER_IMAX).min(model.oc_fault_max());
             self.tps.set_iout_oc_fault_limit(fault).await?;
             self.tps
                 .set_iout_oc_warn_limit(fault * OC_WARN_OF_FAULT)
@@ -176,10 +207,10 @@ impl<M: Module> Psu<M> {
         // it starts at its boot voltage, whatever its output's command
         self.tps.set_vboot(mv).await?;
         self.io_enable.set(true).await?;
-        self.buck_enable.set(true).await?;
+        self.buck().0.set(true).await?;
         self.tps.turn_on().await?;
         let enabled = Instant::now();
-        while !self.vr_rdy.is_high().await.unwrap_or(false) {
+        while !self.buck().1.is_high().await.unwrap_or(false) {
             if enabled.elapsed() > VR_RDY_TIMEOUT {
                 defmt::error!(
                     "VR_RDY low {=u64} ms after the enable, {=?} mV, status {}",
@@ -229,10 +260,10 @@ impl<M: Module> Psu<M> {
         {
             defmt::warn!("TPS53647 off: {}", defmt::Debug2Format(&e));
         }
-        if self.buck_enable.set(false).await.is_err() || self.io_enable.set(false).await.is_err() {
+        if self.buck().0.set(false).await.is_err() || self.io_enable.set(false).await.is_err() {
             defmt::error!("supply enables not driven low");
         }
-        self.connect().await?;
+        self.disable().await?;
         if self.ready {
             let _ = self.tps.set_vout(VOUT_PARK_MV).await;
         }

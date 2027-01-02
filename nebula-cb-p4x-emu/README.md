@@ -165,10 +165,10 @@ The firmware runs on the emulated ESP32-P4 at 400 MHz, its board around it:
   `nebula-hb-forgeaxe-emu`'s, their RP2350 on rp2350-rax running `nebula-hb-forgeaxe`, their
   four BM1370 starting at their own 1.15 V and 600 MHz (the control board gives no supply nor
   frequency, and knows no board: a board names itself), a minute later for their frequency ramp;
-  with `--hashhammer ELF`, HashHammer 4x70 v2 too (`--hashhammers N`, 1 by default), after the
-  Forge Axes: `nebula-hb-hashhammer-emu`'s, an RP2040 in their module's place on rp2040-rax,
+  with `--hashhammer ELF`, HashHammers too (`--hashhammers N`, 1 by default; `--hashhammer-board`
+  `4x70-v2`, the default, `4x70-v3` or `8x70-v3`), after the Forge Axes: `nebula-hb-hashhammer-emu`'s, an RP2040 in their module's place on rp2040-rax,
   booted by the same boot ROM (`--hb-rom`), running `nebula-hb-hashhammer`, their 12 V on, their
-  four BM1370 starting at their own supply and frequency after a ramp of about 56 s;
+  BM1370s starting at their own supply and frequency after a ramp of about 56 s;
   with `--nerdqaxe ELF`, NerdQAxe++ too (`--nerdqaxes N`, 1 by default), after the HashHammers:
   `nebula-hb-nerdqaxe-emu`'s, a Pico in their display module's place on rp2040-rax, booted by
   the same boot ROM, running `nebula-hb-nerdqaxe`, their 12 V on, their four BM1370 starting at
@@ -221,7 +221,7 @@ USB Serial/JTAG's log, which the firmware moves to UART0).
   RP2040's boot ROM, `b2.elf`; by default `../../upstream/pico-bootrom-rp2040/release/b2.elf` from
   this crate), `--boards N` (1 by default, 3 at most), `--direct`, `--fast`, `--easy-bits N`,
   `--budget N`, as `nebula-cb-emu` takes them; `--forgeaxe ELF` and `--forgeaxes N`,
-  `--hashhammer ELF` and `--hashhammers N`, `--nerdqaxe ELF` and `--nerdqaxes N` (the boards
+  `--hashhammer ELF`, `--hashhammers N` and `--hashhammer-board BOARD`, `--nerdqaxe ELF` and `--nerdqaxes N` (the boards
   together 3 at most; without `HB_ELF`, Forge Axes, HashHammers or NerdQAxes alone); `--unplug B@MS` and `--plug B@MS` (with `--headless`,
   repeatable).
 

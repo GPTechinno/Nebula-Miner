@@ -3,7 +3,7 @@ name = "nebula-cb-emu"
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
-description = "The Nebula miner emulated, in a window: a NUCLEO-H743ZI2 on stm32h7-rax running nebula-cb, emberOne/00, Forge Axe, HashHammer 4x70 v2 and NerdQAxe++ hashboards behind a USB hub, a network to a pool"
+description = "The Nebula miner emulated, in a window: a NUCLEO-H743ZI2 on stm32h7-rax running nebula-cb, emberOne/00, Forge Axe, HashHammer and NerdQAxe++ hashboards behind a USB hub, a network to a pool"
 
 [dependencies]
 # the network around the board: a router with DHCP, DNS and NAT to the host's sockets

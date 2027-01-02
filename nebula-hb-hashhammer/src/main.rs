@@ -1,6 +1,6 @@
-//! Nebula hashboard firmware for the HashHammer 4x70 v2, an RP2040 in place
-//! of its 40-pin module: the board's four BM1370, run for a control board
-//! over USB with postcard-rpc (see `nebula-hicd`). What the board does is in
+//! Nebula hashboard firmware for the HashHammer (4x70 v2, 4x70 v3, 8x70 v3),
+//! an RP2040 in place of its 40-pin module: the board's four or eight BM1370,
+//! run for a control board over USB with postcard-rpc (see `nebula-hicd`). What the board does is in
 //! `nebula-hashhammer`; the RP2040's pins and its USB are here.
 
 #![no_std]
@@ -28,9 +28,10 @@ use nebula_hashhammer::{
     bus::{self, BusMutex},
     chain::{self, Hw},
     cooling,
+    dies::Dies,
     diodes::Diodes,
     expander::{self, Expander},
-    link::Link,
+    link::{Lines, Link},
     power::Psu,
 };
 use pca9555::Pca9555;
@@ -99,13 +100,14 @@ async fn main(spawner: Spawner) {
     let serial = core::str::from_utf8(serial).unwrap();
 
     // nothing driven high into the board: its supply may be off
-    let resetn = Output::new(p.PIN_10, Level::Low);
-    let link = Link::new(
-        Output::new(p.PIN_12, Level::Low),
-        Output::new(p.PIN_11, Level::Low),
-        Output::new(p.PIN_13, Level::Low),
-        Output::new(p.PIN_14, Level::Low),
-    );
+    let link = Link::new(Lines {
+        sel: Output::new(p.PIN_12, Level::Low),
+        sr_clk: Output::new(p.PIN_13, Level::Low),
+        sr_dat: Output::new(p.PIN_14, Level::Low),
+        busy: Output::new(p.PIN_16, Level::Low),
+        reset_v2: Output::new(p.PIN_10, Level::Low),
+        oe_v2_reset_v3: Output::new(p.PIN_11, Level::Low),
+    });
     let led = Output::new(p.PIN_25, Level::Low);
 
     // the board's I2C bus, on its own pull-ups
@@ -141,26 +143,25 @@ async fn main(spawner: Spawner) {
         bus,
         expander::Output::new(pins.pin13, false),
         expander::Output::new(pins.pin14, false),
-        pins.pin15,
+        expander::Output::new(pins.pin15, false),
     );
     let leds = [pins.pin3, pins.pin4, pins.pin5, pins.pin6].map(|p| expander::Output::new(p, true));
     let selects =
         [pins.pin8, pins.pin9, pins.pin10, pins.pin11].map(|p| expander::Output::new(p, false));
-    let diodes = Diodes::new(bus, selects);
+    let dies = Dies::new(bus, Diodes::new(bus, selects));
 
     let parts = cooling::Parts {
         led: Some(led),
         leds,
         fan_alert: pins.pin7,
         temp_alert: pins.pin12,
-        diodes,
+        dies,
         watchdog: Dog::new(Watchdog::new(p.WATCHDOG)),
     };
     let hw = Hw {
         bus,
         link,
         uart: AsicUart(uart),
-        resetn,
         psu,
     };
 

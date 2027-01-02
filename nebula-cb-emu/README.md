@@ -51,9 +51,9 @@ CoreP4X's USB-C port too. With `--forgeaxe ELF`, Forge Axes too (`--forgeaxes N`
 default, after the emberOne/00s, seven boards in all; `HB_ELF` may then be left out):
 `nebula-hb-forgeaxe-emu`'s, their RP2350 on rp2350-rax running `nebula-hb-forgeaxe`, starting
 their chain at their own supply and frequency, as every board does. With `--hashhammer ELF`,
-HashHammer 4x70 v2 too (`--hashhammers N`, 1 by default, after the Forge Axes, within the same
-seven): `nebula-hb-hashhammer-emu`'s, an RP2040 in their module's place on rp2040-rax, booted by
-the same boot ROM (`--rom`), running `nebula-hb-hashhammer`, their 12 V on; their four BM1370
+HashHammers too (`--hashhammers N`, 1 by default, after the Forge Axes, within the same seven;
+`--hashhammer-board` `4x70-v2`, the default, `4x70-v3` or `8x70-v3`): `nebula-hb-hashhammer-emu`'s, an RP2040 in their module's place on rp2040-rax, booted by
+the same boot ROM (`--rom`), running `nebula-hb-hashhammer`, their 12 V on; their BM1370s
 start after a frequency ramp of about 56 s. With `--nerdqaxe ELF`, NerdQAxe++ too (`--nerdqaxes
 N`, 1 by default, after the HashHammers, within the same seven): `nebula-hb-nerdqaxe-emu`'s, a
 Pico in their display module's place on rp2040-rax, booted by the same boot ROM, running

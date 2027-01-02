@@ -1,6 +1,6 @@
 # nebula-hb-hashhammer-s3
 
-The Nebula hashboard firmware for the HashHammer 4x70 v2 (four BM1370 in parallel), with an
+The Nebula hashboard firmware for the HashHammer (4x70 v2, 4x70 v3, 8x70 v3), with an
 ESP32-S3 (a BPI-Leaf-S3) in place of the 40-pin Linux module the board was made for. What it does
 with the board is [`nebula-hashhammer`](../nebula-hashhammer), shared with the RP2040's
 [`nebula-hb-hashhammer`](../nebula-hb-hashhammer), whose README describes it; this crate has the
@@ -9,15 +9,17 @@ ESP32-S3's pins, its watchdog and its USB.
 ## Wiring the Leaf-S3 to the module connector (J200)
 
 The Leaf-S3 is powered by its USB-C port: leave J200's 5 V (pins 2 and 4) and 3.3 V unconnected.
-The board's 3.3 V shows on the I2C lines (100 kΩ pull-ups), which is how the firmware knows the
+The board's 3.3 V shows on the I2C lines (pulled up by the board alone), which is how the firmware knows the
 board is powered; until then it drives nothing high into it.
 
 | Signal | J200 | ESP32-S3 |
 |---|---|---|
 | chain TX (to the chips' CI) | 18 | GPIO37, UART1 TX |
 | chain RX (from their RO) | 16 | GPIO38, UART1 RX |
-| chips' reset, active low | 19 | GPIO8 |
-| VLS_OE, the level shifter's enable | 40 | GPIO21 |
+| v2: chips' reset, active low | 19 | GPIO8 |
+| v2: VLS_OE, the level shifter's enable | 40 | GPIO21 |
+| v3: chips' reset, active low | 12 | GPIO21 |
+| v3: BI, the chain's busy input, held low | 11 | GPIO15 |
 | SEL, the board's bus to the module | 33 | GPIO13 |
 | SR_CLK, the board-select token's clock | 29 | GPIO11 |
 | SR_DAT, the token | 31 | GPIO12 |
@@ -25,6 +27,8 @@ board is powered; until then it drives nothing high into it.
 | I2C SDA | 27 | GPIO10 |
 | I2C SCL | 28 | GPIO47 |
 | GND | 34, 39 | GND |
+
+From a v2 to a v3, one wire moves (GPIO21, from pin 40 to pin 12) and one is added (GPIO15).
 
 The board alone in its chain: fit J100 (last device). GPIO37 is free on modules without octal
 PSRAM only.
@@ -64,5 +68,5 @@ with the expander, the regulator, the TMP1075 and the fan.
 On an emulated ESP32-S3 with the emulated board around it: the start, jobs and shares, a stop in the
 middle of a start, a restart with warm chips, the 12 V cut and restored.
 
-Not yet on a board: the serial line to the chips, their diodes, a chain start; see also the RP2040
-firmware's list.
+Not yet on a board: the serial line to the chips, their diodes, a chain start, anything of a v3; see
+also the RP2040 firmware's list.

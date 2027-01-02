@@ -4,7 +4,7 @@
 //! to the host, the ST7102 panel on the MIPI DSI link, emberOne/00
 //! hashboards (rp2040-rax running `nebula-hb-emberone`), Forge Axes
 //! (rp2350-rax running `nebula-hb-forgeaxe`, `--forgeaxe`), HashHammer
-//! 4x70 v2 (rp2040-rax running `nebula-hb-hashhammer`, `--hashhammer`) and
+//! (rp2040-rax running `nebula-hb-hashhammer`, `--hashhammer`) and
 //! NerdQAxe++ (rp2040-rax running `nebula-hb-nerdqaxe`, `--nerdqaxe`) on a
 //! USB hub on its USB-C host port, a test Stratum V1 pool on the host.
 //!
@@ -32,6 +32,7 @@ use std::{
 
 use nebula_emu_common::pace::Pace;
 use nebula_test_pool as pool;
+use nebula_usb_hub::hashboard::HashHammerModel;
 
 use crate::miner::{Line, Miner, PS_PER_MS, SLICE_PS, Source};
 
@@ -52,6 +53,7 @@ pub struct Options {
     /// The HashHammer's firmware, and how many.
     hashhammer: Option<String>,
     hashhammers: usize,
+    hashhammer_board: HashHammerModel,
     /// The NerdQAxe's firmware, and how many.
     nerdqaxe: Option<String>,
     nerdqaxes: usize,
@@ -79,7 +81,7 @@ fn usage() -> String {
      [--boards N] [--direct] [--fast] [--easy-bits N] [--budget N] [--pool-port P | --no-pool] \
      [--pool-diff D] [--job-s S] [--quiet] [--trace-net] [--headless] [--screen-png FILE] \
      [--unplug B@MS] [--plug B@MS] [--forgeaxe ELF] [--forgeaxes N] [--hashhammer ELF] \
-     [--hashhammers N] [--nerdqaxe ELF] [--nerdqaxes N] CB_ELF [HB_ELF]"
+     [--hashhammers N] [--hashhammer-board 4x70-v2|4x70-v3|8x70-v3] [--nerdqaxe ELF] [--nerdqaxes N] CB_ELF [HB_ELF]"
         .into()
 }
 
@@ -110,6 +112,7 @@ fn options() -> Result<Options, String> {
         forgeaxes: 1,
         hashhammer: None,
         hashhammers: 1,
+        hashhammer_board: HashHammerModel::default(),
         nerdqaxe: None,
         nerdqaxes: 1,
         direct: false,
@@ -143,6 +146,7 @@ fn options() -> Result<Options, String> {
             "--forgeaxes" => o.forgeaxes = number(value("--forgeaxes")?)? as usize,
             "--hashhammer" => o.hashhammer = Some(value("--hashhammer")?),
             "--hashhammers" => o.hashhammers = number(value("--hashhammers")?)? as usize,
+            "--hashhammer-board" => o.hashhammer_board = value("--hashhammer-board")?.parse()?,
             "--nerdqaxe" => o.nerdqaxe = Some(value("--nerdqaxe")?),
             "--nerdqaxes" => o.nerdqaxes = number(value("--nerdqaxes")?)? as usize,
             "--direct" => o.direct = true,
@@ -231,7 +235,11 @@ pub fn usb_c_line(o: &Options) -> String {
         boards.push(format!("{} Forge Axe of {fa}", o.forgeaxes));
     }
     if let Some(hh) = &o.hashhammer {
-        boards.push(format!("{} HashHammer 4x70 v2 of {hh}", o.hashhammers));
+        boards.push(format!(
+            "{} {} of {hh}",
+            o.hashhammers,
+            o.hashhammer_board.name()
+        ));
     }
     if let Some(nq) = &o.nerdqaxe {
         boards.push(format!("{} NerdQAxe++ of {nq}", o.nerdqaxes));

@@ -32,7 +32,8 @@ enum State<M: Module> {
     Lost,
 }
 
-/// An output of the expander, and the level it rests at.
+/// An output of the expander, and the level it rests at; on a board where the
+/// pin is an input, it is read instead and never configured.
 pub struct Output<M: Module> {
     state: State<M>,
     rest_high: bool,
@@ -58,6 +59,14 @@ impl<M: Module> Output<M> {
         };
         self.state = State::Driven(driven.map_err(Error::Bus)?);
         Ok(())
+    }
+
+    /// The level the board puts on it, for a pin it drives.
+    pub async fn is_high(&mut self) -> Result<bool, Error<BusError<M>>> {
+        match &mut self.state {
+            State::Fresh(pin) => pin.is_high().await.map_err(Error::Bus),
+            State::Driven(_) | State::Lost => Err(Error::Lost),
+        }
     }
 
     pub async fn set(&mut self, high: bool) -> Result<(), Error<BusError<M>>> {

@@ -133,6 +133,9 @@ pub struct Session {
     /// The power the board may take, and whether it has yet to be told.
     power: Option<u32>,
     tell_power: bool,
+    /// The board did not know its chips when it was asked: asked again once
+    /// its chain runs.
+    ask_info: bool,
     pub info: Option<BoardInfo>,
     pub status: Option<Status>,
     /// What the board is designed for: `None` for a board that does not
@@ -155,6 +158,7 @@ impl Session {
             events: Deque::new(),
             power: None,
             tell_power: false,
+            ask_info: false,
             info: None,
             status: None,
             envelope: None,
@@ -300,6 +304,8 @@ impl Session {
                 };
                 self.info = Some(info.clone());
                 self.event(Event::Info(info));
+                // asked again once at most, by a chain that starts
+                self.ask_info = false;
                 if self.state == State::Probe {
                     self.state = State::Learn;
                 }
@@ -374,6 +380,7 @@ impl Session {
                             self.state = State::Running;
                         }
                         self.next_status_ms = now_ms;
+                        self.ask_info = self.info.as_ref().is_some_and(|i| i.asic_cnt == 0);
                         self.event(Event::Started(n));
                     }
                     Err(e) => {
@@ -423,7 +430,8 @@ impl Session {
                 self.pending = None;
                 self.event(Event::Timeout);
                 match request {
-                    Request::Info => self.state = State::Probe,
+                    Request::Info if self.state != State::Running => self.state = State::Probe,
+                    Request::Info => self.ask_info = false,
                     // asked again
                     Request::Stop | Request::Diag | Request::StartDiag => {}
                     Request::Power => self.tell_power = true,
@@ -451,6 +459,7 @@ impl Session {
             State::Diag { at_ms } if now_ms >= at_ms => Request::Diag,
             State::Start { .. } | State::Running | State::Off if self.tell_power => Request::Power,
             State::Start { at_ms } if now_ms >= at_ms => Request::Start,
+            State::Running if self.ask_info => Request::Info,
             State::Running if now_ms >= self.next_status_ms => {
                 self.next_status_ms = now_ms + STATUS_PERIOD_MS;
                 Request::Status
@@ -537,6 +546,8 @@ mod tests {
     /// A hashboard at the other end of the frames.
     struct Board {
         diagnoses: bool,
+        /// It counts its chips at its first start.
+        counts_late: bool,
         hashing: bool,
         diag: DiagStatus,
         points: Frames<Point>,
@@ -548,6 +559,7 @@ mod tests {
         fn new(diagnoses: bool) -> Self {
             Board {
                 diagnoses,
+                counts_late: false,
                 hashing: false,
                 diag: DiagStatus::default(),
                 points: Frames::new(),
@@ -582,7 +594,11 @@ mod tests {
                     version: "1",
                     board: "Test",
                     asic: "BM",
-                    asic_cnt: 4,
+                    asic_cnt: if self.counts_late && !self.hashing {
+                        0
+                    } else {
+                        4
+                    },
                 };
                 return Some(Self::frame(
                     VarKey::Key8(GetInfoEndpoint::RESP_KEY),
@@ -661,6 +677,20 @@ mod tests {
         assert!(!s.diagnose(DiagConfig::default()));
         assert!(!s.set_power(Some(10_000)));
         assert!(s.running());
+    }
+
+    #[test]
+    fn a_board_that_did_not_know_its_chips_is_asked_again_once_it_runs() {
+        for (counts_late, infos) in [(false, 1), (true, 2)] {
+            let mut b = Board::new(false);
+            b.counts_late = counts_late;
+            let mut s = Session::new(config());
+            let events = run(&mut s, &mut b, 0, 10_000);
+            assert!(s.running());
+            assert_eq!(s.info.as_ref().map(|i| i.asic_cnt), Some(4));
+            let asked = events.iter().filter(|e| matches!(e, Event::Info(_)));
+            assert_eq!(asked.count(), infos);
+        }
     }
 
     #[test]

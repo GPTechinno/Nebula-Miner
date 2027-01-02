@@ -248,7 +248,7 @@ impl Application for App {
                     let clicked = line.child().build(|ui: Ui<'_>| {
                         board_card(
                             ui,
-                            &format!("HashHammer #{b}"),
+                            &format!("{} #{b}", view.model.name()),
                             view,
                             side,
                             &notes,
@@ -280,9 +280,21 @@ impl Application for App {
             side_panel
                 .child()
                 .build(|ui: Ui<'_>| text(ui, "HashHammer emulator", 16.0, ACCENT));
+            let model = snap
+                .boards
+                .first()
+                .map(|(view, _)| view.model)
+                .unwrap_or_default();
             for line in [
-                "HashHammer 4x70 v2, an RP2040 on rp2040-rax in its module's place running nebula-hb-hashhammer:",
-                "4 × BM1370, TPS53647, TCA9535, ADS1115 on the dies' diodes, TMP1075, EMC2301 and its fan",
+                &format!(
+                    "{}, an RP2040 on rp2040-rax in its module's place running nebula-hb-hashhammer:",
+                    model.name()
+                ),
+                &format!(
+                    "{} × BM1370, TPS53647, TCA9535, {} on the dies' diodes, TMP1075, EMC2301 and its fan",
+                    model.asic_cnt(),
+                    if model.is_v3() { "TMP468" } else { "ADS1115" }
+                ),
             ] {
                 side_panel
                     .child()

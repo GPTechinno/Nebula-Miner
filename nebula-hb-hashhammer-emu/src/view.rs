@@ -2,10 +2,11 @@
 
 use nebula_emu_common::{bm13xx, view::HashRate};
 
-use crate::hashhammer::{ASIC_CNT, HashHammer, Pins};
+use crate::hashhammer::{HashHammer, Model, Pins};
 
 #[derive(Clone, Debug, Default)]
 pub struct BoardView {
+    pub model: Model,
     pub pins: Pins,
     /// The board's 12 V is on.
     pub supply: bool,
@@ -14,7 +15,7 @@ pub struct BoardView {
     pub idd: f64,
     /// °C.
     pub board_temp: f64,
-    pub die_temps: [f64; ASIC_CNT],
+    pub die_temps: Vec<f64>,
     pub vrm_temp: f64,
     pub fan_rpm: f64,
     /// The chips hash a job.
@@ -53,13 +54,14 @@ impl Viewer {
         let (board_temp, _) = board.temperatures();
         let hashing = bm13xx::hashing(chain);
         BoardView {
+            model: board.model(),
             pins: board.pins(),
             supply: board.supply,
             vin,
             vdd,
             idd,
             board_temp,
-            die_temps: board.die_temperatures(),
+            die_temps: board.die_temperatures().to_vec(),
             vrm_temp: board.vrm_temperature(),
             fan_rpm: board.fan_rpm(),
             hashing,

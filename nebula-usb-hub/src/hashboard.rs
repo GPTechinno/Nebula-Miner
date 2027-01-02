@@ -1,6 +1,6 @@
 //! The hashboards a control board emulator puts on its port: an emberOne/00
 //! (its RP2040 on rp2040-rax), a Forge Axe (its RP2350 on rp2350-rax), a
-//! HashHammer 4x70 v2 (an RP2040 on rp2040-rax in its module's place) or a
+//! HashHammer (an RP2040 on rp2040-rax in its module's place) or a
 //! NerdQAxe++ (a Pico on rp2040-rax in its display module's place), each
 //! with its USB driven by the control board's host; and what a window shows
 //! of each.
@@ -8,6 +8,7 @@
 use nebula_emu_common::bm13xx::Stats;
 use nebula_hb_emberone_emu::{emberone::EmberOne, view as emberone_view};
 use nebula_hb_forgeaxe_emu::{forgeaxe::ForgeAxe, view as forgeaxe_view};
+pub use nebula_hb_hashhammer_emu::hashhammer::Model as HashHammerModel;
 use nebula_hb_hashhammer_emu::{hashhammer::HashHammer, view as hashhammer_view};
 use nebula_hb_nerdqaxe_emu::{nerdqaxe::NerdQAxe, view as nerdqaxe_view};
 
@@ -36,10 +37,15 @@ impl Hashboard {
         Ok(Self::ForgeAxe(Box::new(board)))
     }
 
-    /// A HashHammer 4x70 v2 booted by the RP2040's boot ROM `rom`, with `elf`
+    /// The HashHammer `model` booted by the RP2040's boot ROM `rom`, with `elf`
     /// in its module's flash, `unique_id` its flash's unique ID; its 12 V on.
-    pub fn hashhammer(rom: Vec<u8>, elf: &[u8], unique_id: u64) -> Result<Self, String> {
-        let board = HashHammer::new(rom, elf, unique_id)?;
+    pub fn hashhammer(
+        model: HashHammerModel,
+        rom: Vec<u8>,
+        elf: &[u8],
+        unique_id: u64,
+    ) -> Result<Self, String> {
+        let board = HashHammer::new(model, rom, elf, unique_id)?;
         board.chip.periph().usb.external_host = true;
         Ok(Self::HashHammer(Box::new(board)))
     }
@@ -57,7 +63,7 @@ impl Hashboard {
         match self {
             Self::EmberOne(_) => "emberOne/00",
             Self::ForgeAxe(_) => "Forge Axe",
-            Self::HashHammer(_) => "HashHammer 4x70 v2",
+            Self::HashHammer(b) => b.model().name(),
             Self::NerdQAxe(_) => "NerdQAxe++",
         }
     }

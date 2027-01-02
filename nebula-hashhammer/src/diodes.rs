@@ -1,4 +1,4 @@
-//! The dies' temperatures: each chip's thermal diode, routed out by the
+//! The v2's dies' temperatures: each chip's thermal diode, routed out by the
 //! chip and put on the board's constant current source by one of the
 //! expander's four selects, its voltage read by the ADS1115 (`ads1x1x`,
 //! AIN0 − AIN1).
@@ -16,11 +16,13 @@ use embassy_time::{Duration, Instant, Timer};
 
 use crate::{
     Module,
-    board::{ADS1115_CONVERSION, ASIC_CNT, DIODE_MAX_V, DIODE_MIN_V, DIODE_SETTLE},
+    board::{ADS1115_CONVERSION, DIODE_MAX_V, DIODE_MIN_V, DIODE_SETTLE},
     bus::{self, BoardI2c, BusError, BusMutex},
     expander::{self, Output},
 };
 
+/// The v2's chips.
+const CHIPS: usize = 4;
 /// The ADS1115 at 0x4B (its ADDR pin on SCL).
 const ADDRESS: TargetAddr = TargetAddr::Scl;
 /// ±1.024 V full scale: the volts of one count.
@@ -60,14 +62,14 @@ impl Reference {
 
 #[derive(Clone, Copy)]
 struct References {
-    chips: [Option<Reference>; ASIC_CNT],
+    chips: [Option<Reference>; CHIPS],
     /// Taken on dies settled at the board's temperature.
     settled: bool,
 }
 
 static REFERENCES: Mutex<CriticalSectionRawMutex, Cell<References>> =
     Mutex::new(Cell::new(References {
-        chips: [None; ASIC_CNT],
+        chips: [None; CHIPS],
         settled: false,
     }));
 
@@ -103,16 +105,16 @@ pub async fn present<M: Module>(bus: &'static BusMutex<M>) -> bool {
 /// The multiplexer's selects and the ADC.
 pub struct Diodes<M: Module> {
     bus: &'static BusMutex<M>,
-    selects: [Output<M>; ASIC_CNT],
+    selects: [Output<M>; CHIPS],
     adc: Adc<M>,
     /// The last voltages taken to calibrate, and when.
-    last: Option<(Instant, [f32; ASIC_CNT])>,
+    last: Option<(Instant, [f32; CHIPS])>,
 }
 
 impl<M: Module> Diodes<M> {
     /// `selects[i]` puts chip `i`'s diode on the current source; they rest
     /// low.
-    pub fn new(bus: &'static BusMutex<M>, selects: [Output<M>; ASIC_CNT]) -> Self {
+    pub fn new(bus: &'static BusMutex<M>, selects: [Output<M>; CHIPS]) -> Self {
         Self {
             bus,
             selects,
@@ -181,8 +183,8 @@ impl<M: Module> Diodes<M> {
     }
 
     /// Every diode's voltage, none left selected.
-    async fn diodes(&mut self) -> [Option<f32>; ASIC_CNT] {
-        let mut volts = [None; ASIC_CNT];
+    async fn diodes(&mut self) -> [Option<f32>; CHIPS] {
+        let mut volts = [None; CHIPS];
         for (chip, v) in volts.iter_mut().enumerate() {
             *v = self.diode(chip).await;
         }
@@ -242,13 +244,13 @@ impl<M: Module> Diodes<M> {
     }
 
     /// Each die's temperature, in hundredths of °C, once calibrated.
-    pub async fn read(&mut self) -> [Option<i16>; ASIC_CNT] {
+    pub async fn read(&mut self) -> [Option<i16>; CHIPS] {
         let refs = REFERENCES.lock(Cell::get).chips;
         if refs.iter().all(Option::is_none) {
-            return [None; ASIC_CNT];
+            return [None; CHIPS];
         }
         let volts = self.diodes().await;
-        let mut temps = [None; ASIC_CNT];
+        let mut temps = [None; CHIPS];
         for (i, t) in temps.iter_mut().enumerate() {
             if let (Some(r), Some(v)) = (refs[i], volts[i]) {
                 *t = Some((r.celsius(v) * 100.0) as i16);

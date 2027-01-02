@@ -21,16 +21,16 @@ use embassy_time::{Delay, Duration, Instant, Timer, with_timeout};
 use embedded_io_async::{Read, Write as _};
 use fugit::HertzU64;
 use nebula_hicd::{ChainConfig, ChainError, Job, Share, StartResult};
-use tmp464::AsyncTMP464;
+use pca9555::Pca9555;
 
 use crate::{
     Module,
     board::{
-        ASIC_BAUDRATE, ASIC_CNT, ASIC_FAST_BAUDRATE, FREQ_MHZ, RESET_ATTEMPTS, RESET_HOLD,
-        RESET_PULSE, TMP468, VDD_MV,
+        ASIC_BAUDRATE, ASIC_FAST_BAUDRATE, FREQ_MHZ, Model, RESET_ATTEMPTS, RESET_HOLD,
+        RESET_PULSE, TCA9535, VDD_MV,
     },
     bus::{self, BusMutex},
-    cooling,
+    cooling, dies, dies_v3,
     diodes::{self, Calibration},
     expander,
     link::Link,
@@ -71,21 +71,18 @@ pub struct Hw<M: Module> {
     pub bus: &'static BusMutex<M>,
     pub link: Link<M::Output>,
     pub uart: M::Uart,
-    /// The chips' reset, active low.
-    pub resetn: M::Output,
     pub psu: Psu<M>,
 }
 
-/// The board: off, connected, or refused (not this revision) until its
-/// supply goes.
+/// The board: off (or unknown), or connected.
 #[derive(Clone, Copy, PartialEq, defmt::Format)]
 enum Board {
     Off,
-    Linked,
-    Refused,
+    Linked(Model),
 }
 
-/// The chain has no busy line.
+/// The chain's busy line, where the board has one, stays low
+/// ([`crate::link::Lines::busy`]).
 struct NoBusy;
 
 impl embedded_hal::digital::ErrorType for NoBusy {
@@ -103,7 +100,7 @@ impl embedded_hal::digital::OutputPin for NoBusy {
 }
 
 /// The chips' settings on this board, for chips that run at `freq_mhz`: the
-/// die diodes routed out to the multiplexer, the strongest clock output
+/// die diodes routed out to the board, the strongest clock output
 /// drive on the domain's last chip.
 fn bm1370(freq_mhz: u16) -> BM1370 {
     BM1370::new_with_board(BoardConfig {
@@ -126,56 +123,67 @@ fn pulse_width(freq_mhz: u16) -> u8 {
     }
 }
 
-/// The board is powered and answers on its bus: one whose supply went for a
-/// moment no longer does, the token that selects it being gone.
-async fn reachable<M: Module>(bus: &'static BusMutex<M>) -> bool {
-    bus::board_powered::<M>(bus).await && diodes::present::<M>(bus).await
+/// The board whose bus this module has just taken, by its dies' sensor: a
+/// v3's TMP468, whose expander's P10 then tells its chips, or a v2's ADS1115.
+async fn identify<M: Module>(bus: &'static BusMutex<M>) -> Option<Model> {
+    if dies_v3::present::<M>(bus).await {
+        // reads its pin alone: the expander's driver is the two tasks'
+        let mut expander = Pca9555::new(bus::device::<M>(bus), TCA9535);
+        let eight = expander.split().pin8.is_high().await.ok()?;
+        Some(if eight { Model::X8V3 } else { Model::X4V3 })
+    } else if diodes::present::<M>(bus).await {
+        Some(Model::X4V2)
+    } else {
+        None
+    }
 }
 
-/// Connects to a board whose supply came up and checks it is this revision
-/// (its ADS1115, no TMP468); lets go of one whose supply went.
+/// Lets go of the board's lines, its supply gone.
+fn release<M: Module>(hw: &mut Hw<M>) {
+    M::drive_tx(false);
+    hw.link.release();
+}
+
+/// Connects to a board whose supply came up and finds which it is; lets go
+/// of one whose supply went.
 async fn supervise<M: Module>(hw: &mut Hw<M>, board: &mut Board) {
     status::chain_seen();
     let powered = bus::board_powered::<M>(hw.bus).await;
     match (*board, powered) {
         (Board::Off, true) => {
             hw.link.connect().await;
-            if AsyncTMP464::with_address(bus::device::<M>(hw.bus), TMP468)
-                .await
-                .is_ok()
-            {
-                defmt::error!("a TMP468: not a HashHammer 4x70 v2, left alone");
-                hw.link.release();
-                *board = Board::Refused;
-                return;
-            }
             // tried again: a chip may hold the bus after a restart in the
             // middle of a transfer
-            if !diodes::present::<M>(hw.bus).await {
-                defmt::error!("the board's 3.3 V is up, its ADS1115 does not answer");
+            let Some(model) = identify::<M>(hw.bus).await else {
+                defmt::error!("the board's 3.3 V is up, no known board answers");
                 hw.link.release();
                 return;
+            };
+            // the expander's pins are set up for the first board seen
+            if status::model().is_some_and(|last| last != model) {
+                defmt::warn!("another board: restarting");
+                M::restart();
             }
+            hw.link.set_model(model);
             // the supplies' enables driven low before anything else: they
             // keep their level when the module restarts
-            if let Err(e) = hw.psu.connect().await {
+            if let Err(e) = hw.psu.connect(model).await {
                 expander::restart::<M>(e);
             }
-            defmt::info!("board connected");
-            *board = Board::Linked;
+            M::drive_tx(true);
+            defmt::info!("{=str} connected", model.name());
+            *board = Board::Linked(model);
+            status::set_model(model);
             status::set_linked(true);
             if let Err(e) = hw.psu.init().await {
                 defmt::warn!("TPS53647: {}", defmt::Debug2Format(&e));
             }
         }
-        (Board::Linked, true) if diodes::present::<M>(hw.bus).await => {}
-        (Board::Refused, true) | (Board::Off, false) => {}
-        (Board::Linked | Board::Refused, _) => {
-            if *board == Board::Linked {
-                defmt::warn!("board supply gone");
-            }
-            hw.link.release();
-            drive(&mut hw.resetn, false);
+        (Board::Linked(model), true) if dies::present::<M>(model, hw.bus).await => {}
+        (Board::Off, false) => {}
+        (Board::Linked(_), _) => {
+            defmt::warn!("board supply gone");
+            release(hw);
             hw.psu.forget();
             status::set_linked(false);
             status::set_powered(false);
@@ -186,7 +194,7 @@ async fn supervise<M: Module>(hw: &mut Hw<M>, board: &mut Board) {
 
 /// Runs for ever.
 pub async fn run<M: Module>(mut hw: Hw<M>) -> ! {
-    drive(&mut hw.resetn, false);
+    release(&mut hw);
     let mut board = Board::Off;
     // now: a restart may have left the chips powered
     supervise(&mut hw, &mut board).await;
@@ -198,7 +206,7 @@ pub async fn run<M: Module>(mut hw: Hw<M>) -> ! {
                 Either::First(c) => c,
                 Either::Second(()) => {
                     supervise(&mut hw, &mut board).await;
-                    if board == Board::Linked {
+                    if board != Board::Off {
                         telemetry(&mut hw.psu).await;
                     }
                     continue;
@@ -209,20 +217,20 @@ pub async fn run<M: Module>(mut hw: Hw<M>) -> ! {
         JOBS.clear();
         match command {
             Command::Stop => {
-                if board == Board::Linked {
-                    power_off(&mut hw).await;
+                if let Board::Linked(model) = board {
+                    power_off(&mut hw, model).await;
                 }
                 STOPPED.signal(());
             }
             Command::Start(config) => {
                 supervise(&mut hw, &mut board).await;
-                if board != Board::Linked {
-                    defmt::warn!("no board to start: {}", board);
+                let Board::Linked(model) = board else {
+                    defmt::warn!("no board to start");
                     STARTED.signal(Err(ChainError::Power));
                     continue;
-                }
-                let then = mine(&mut hw, config).await;
-                power_off(&mut hw).await;
+                };
+                let then = mine(&mut hw, model, config).await;
+                power_off(&mut hw, model).await;
                 status::update(|s| s.hashing = false);
                 supervise(&mut hw, &mut board).await;
                 if matches!(then, Some(Command::Stop)) {
@@ -252,14 +260,14 @@ async fn telemetry<M: Module>(psu: &mut Psu<M>) {
     }
 }
 
-/// The serial line first, then the chips' reset, then their supplies, if
-/// the board still has its own.
-async fn power_off<M: Module>(hw: &mut Hw<M>) {
+/// The serial line and the chips' reset first, then their supplies, if the
+/// board still has its own: one whose supply went for a moment no longer
+/// answers, the token that selects it being gone.
+async fn power_off<M: Module>(hw: &mut Hw<M>, model: Model) {
     status::chain_seen();
-    hw.link.serial(false);
-    drive(&mut hw.resetn, false);
+    hw.link.reset_low();
     status::set_powered(false);
-    if reachable::<M>(hw.bus).await
+    if dies::present::<M>(model, hw.bus).await
         && let Err(e) = hw.psu.off().await
     {
         expander::restart::<M>(e);
@@ -270,9 +278,9 @@ fn serial<E>(_: Error<E, Infallible, Infallible>) -> ChainError {
     ChainError::Serial
 }
 
-/// Whether the chips must go off: overheating, a die not read, no fan, or
-/// the board's supply gone.
-async fn must_stop<M: Module>(bus: &'static BusMutex<M>) -> bool {
+/// Whether the chips must go off: overheating, a die not read, no fan, the
+/// board's supply gone, or the chips' own, turned off by the regulator.
+async fn must_stop<M: Module>(bus: &'static BusMutex<M>, psu: &mut Psu<M>) -> bool {
     if status::blind() {
         defmt::error!("a die's temperature is missing: stopping");
         return true;
@@ -284,6 +292,10 @@ async fn must_stop<M: Module>(bus: &'static BusMutex<M>) -> bool {
         defmt::error!("board supply gone");
         return true;
     }
+    if !psu.output_up().await {
+        defmt::error!("the regulator turned its output off: stopping");
+        return true;
+    }
     false
 }
 
@@ -291,7 +303,7 @@ async fn must_stop<M: Module>(bus: &'static BusMutex<M>) -> bool {
 async fn watch<M: Module>(bus: &'static BusMutex<M>, psu: &mut Psu<M>) {
     loop {
         telemetry(psu).await;
-        if must_stop::<M>(bus).await {
+        if must_stop::<M>(bus, psu).await {
             return;
         }
         Timer::after(TELEMETRY_PERIOD).await;
@@ -311,10 +323,10 @@ async fn power_on<M: Module>(hw: &mut Hw<M>, vdd_mv: u16) -> Result<(), ChainErr
         defmt::warn!("too hot to start");
         return Err(ChainError::Power);
     }
-    drive(&mut hw.resetn, false);
+    hw.link.reset_low();
     // never a core supply without full cooling
     if !cooling::spin_up().await {
-        defmt::error!("no fan: no supply");
+        defmt::error!("no fan or no die sensor: no supply");
         return Err(ChainError::Power);
     }
     status::chain_seen();
@@ -323,13 +335,13 @@ async fn power_on<M: Module>(hw: &mut Hw<M>, vdd_mv: u16) -> Result<(), ChainErr
     hw.psu.on(vdd_mv).await.map_err(supply)?;
     telemetry(&mut hw.psu).await;
     // the supplies up: the level shifter may drive the chips
-    hw.link.serial(true);
+    hw.link.serial_on();
     Ok(())
 }
 
 /// Runs the chain until a command, an error, overheating or the board's
 /// supply going; returns the command.
-async fn mine<M: Module>(hw: &mut Hw<M>, config: ChainConfig) -> Option<Command> {
+async fn mine<M: Module>(hw: &mut Hw<M>, model: Model, config: ChainConfig) -> Option<Command> {
     // the board's own settings unless given
     let vdd_mv = config.vdd_mv.unwrap_or(VDD_MV);
     let asked_khz = u32::from(config.freq_mhz.unwrap_or(FREQ_MHZ)) * 1000;
@@ -347,15 +359,14 @@ async fn mine<M: Module>(hw: &mut Hw<M>, config: ChainConfig) -> Option<Command>
     }
     let Hw {
         bus,
+        link,
         uart,
-        resetn,
         psu,
-        ..
     } = hw;
     // the chips' set-up and their ramp take about a minute: watched, and
     // ended by a command
     let mut chain = match select3(
-        start::<M>(Line::new(uart), resetn, &config, freq_khz),
+        start::<M>(Line::new(uart), link.reset(), model, &config, freq_khz),
         watch::<M>(bus, psu),
         COMMANDS.receive(),
     )
@@ -462,7 +473,7 @@ async fn mine<M: Module>(hw: &mut Hw<M>, config: ChainConfig) -> Option<Command>
                 lost = 0;
             }
             telemetry(psu).await;
-            if must_stop::<M>(bus).await {
+            if must_stop::<M>(bus, psu).await {
                 return None;
             }
         }
@@ -529,10 +540,11 @@ async fn wake<M: Module>(uart: &mut Line<'_, M::Uart>, resetn: &mut M::Output) {
 }
 
 /// Brings the chips out of reset, enumerates them, sets them up and ramps
-/// them to `freq_khz`, their diodes taken while they idle.
+/// them to `freq_khz`, the dies' readings readied while they idle.
 async fn start<'a, M: Module>(
     mut uart: Line<'a, M::Uart>,
     resetn: &'a mut M::Output,
+    model: Model,
     config: &ChainConfig,
     freq_khz: u32,
 ) -> Result<AsicChain<'a, M>, ChainError> {
@@ -545,13 +557,13 @@ async fn start<'a, M: Module>(
             Error::EmptyChain => ChainError::NoChip,
             _ => ChainError::Serial,
         })?;
-    if chain.asic_cnt < ASIC_CNT {
+    if chain.asic_cnt < model.asic_cnt() {
         return Err(ChainError::MissingChips {
             found: chain.asic_cnt as u8,
         });
     }
     // answers left over from an earlier read, counted twice
-    if chain.asic_cnt > ASIC_CNT {
+    if chain.asic_cnt > model.asic_cnt() {
         defmt::warn!("{=usize} chips counted", chain.asic_cnt);
         return Err(ChainError::Serial);
     }
@@ -562,7 +574,7 @@ async fn start<'a, M: Module>(
         .await
         .map_err(serial)?;
     chain.reset_all_cores().await.map_err(serial)?;
-    // the diodes routed out, the chips idle: their references
+    // the diodes routed out, the chips idle
     for reading in 1.. {
         match cooling::calibrate().await {
             Calibration::Done => break,

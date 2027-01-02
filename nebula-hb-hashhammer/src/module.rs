@@ -15,6 +15,8 @@ use nebula_hashhammer::module::{self, Module};
 
 /// The bus's SDA and SCL pins.
 const LINES: u32 = (1 << 2) | (1 << 3);
+/// The serial line's TX pin.
+const TX: usize = 8;
 
 pub struct Rp2040;
 
@@ -26,6 +28,16 @@ impl Module for Rp2040 {
 
     fn bus_lines_high() -> bool {
         pac::SIO.gpio_in(0).read() & LINES == LINES
+    }
+
+    fn drive_tx(on: bool) {
+        pac::IO_BANK0.gpio(TX).ctrl().modify(|w| {
+            w.set_oeover(if on {
+                pac::io::vals::Oeover::NORMAL
+            } else {
+                pac::io::vals::Oeover::DISABLE
+            })
+        });
     }
 
     fn restart() -> ! {

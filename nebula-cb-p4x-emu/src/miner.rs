@@ -42,7 +42,7 @@ pub struct Line {
 #[derive(Clone, Debug, Default)]
 pub struct PortView {
     pub board: View,
-    /// Its design: `emberOne/00`, `Forge Axe`, `HashHammer 4x70 v2`,
+    /// Its design: `emberOne/00`, `Forge Axe`, `HashHammer 8x70 v3`,
     /// `NerdQAxe++`.
     pub name: &'static str,
     pub plugged: bool,
@@ -102,7 +102,12 @@ impl Miner {
             let hh_elf = read(hh)?;
             for b in 0..o.hashhammers {
                 let id = 0xD7F0_4A70_0000_0000 + b as u64;
-                boards.push(Hashboard::hashhammer(hb_rom.clone(), &hh_elf, id)?);
+                boards.push(Hashboard::hashhammer(
+                    o.hashhammer_board,
+                    hb_rom.clone(),
+                    &hh_elf,
+                    id,
+                )?);
                 hb_logs.push(Logs::new(&hh_elf)?);
             }
         }

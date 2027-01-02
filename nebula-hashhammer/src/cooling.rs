@@ -1,11 +1,11 @@
 //! The cooling task: every second, while the board is connected, it reads
-//! the board's sensor (a TMP1075, `tmp1075`) and the dies' diodes into the
+//! the board's sensor (a TMP1075, `tmp1075`) and the dies' ([`Dies`]) into the
 //! status, sets the fan (an EMC2301, `emc230x`) from the hottest die, or
 //! from the board while no die is read, flags what must stop the chain (an
 //! overheat, a fan that does not turn, a die it cannot read), and shows the
 //! board's state on its LEDs. The module's own LED, if any, blinks while the
 //! task runs. It feeds the watchdog as long as the chain task runs too. It
-//! turns the fan up, and takes the diodes' references, when the chain asks.
+//! turns the fan up, and readies the dies' readings, when the chain asks.
 
 use embassy_futures::select::{Either, select};
 use embassy_sync::{
@@ -18,12 +18,13 @@ use tmp1075::Tmp1075;
 use crate::{
     Module,
     board::{
-        COOLING_PERIOD, EMC2301, FAN_FULL_BOARD, FAN_FULL_DIE, FAN_FULL_VRM, FAN_MIN_PCT,
-        FAN_SPIN_UP, FAN_STOPPED_READS, FAN_STOPPED_RPM, FAN_TARGET_BOARD, FAN_TARGET_DIE,
-        MAX_BOARD_TEMP, MAX_DIE_TEMP, TMP1075, WATCHDOG,
+        ASIC_MAX, COOLING_PERIOD, EMC2301, FAN_FULL_BOARD, FAN_FULL_DIE, FAN_FULL_VRM, FAN_SPIN_UP,
+        FAN_STOPPED_READS, FAN_STOPPED_RPM, FAN_TARGET_BOARD, FAN_TARGET_DIE, MAX_BOARD_TEMP,
+        MAX_DIE_TEMP, Model, TMP1075, WATCHDOG,
     },
     bus::{self, BoardI2c, BusMutex},
-    diodes::{Calibration, Diodes},
+    dies::Dies,
+    diodes::Calibration,
     expander::{self, Input, Output},
     module::{Watchdog as _, drive},
     status,
@@ -35,8 +36,6 @@ const FAN: FanSelect = FanSelect(1);
 /// hundredths of °C.
 const KP: i32 = 5;
 const KI_PER_100: i32 = 15;
-/// The integral alone spans the slowest duty to full speed.
-const INTEGRAL_MAX: i32 = (100 - FAN_MIN_PCT as i32) * 100;
 /// Hundredths of °C below the limits at which an overheat is over.
 const COOL_MARGIN: i16 = 5_00;
 /// How long the chain waits for an answer.
@@ -61,13 +60,14 @@ async fn ask<T: Send>(what: Ask, answer: &'static Signal<CriticalSectionRawMutex
     with_timeout(ANSWER_TIMEOUT, answered).await.ok()
 }
 
-/// The fan at full speed; whether it turns.
+/// The fan at full speed; whether it turns, and the dies' sensor lets the
+/// supply come.
 pub async fn spin_up() -> bool {
     ask(Ask::SpinUp, &TURNS).await.unwrap_or(false)
 }
 
-/// Takes the dies' diodes against the board's sensor, the chips set up and
-/// idle: asked again until they are settled.
+/// Readies the dies' readings, the chips set up and idle: asked again until
+/// they are settled.
 pub async fn calibrate() -> Calibration {
     ask(Ask::Calibrate, &CALIBRATED)
         .await
@@ -75,14 +75,16 @@ pub async fn calibrate() -> Calibration {
 }
 
 /// The board's fan, its LEDs (lit low: alive, hashing, overheat, chips
-/// powered), its alerts (active low) and its diodes.
+/// powered; a v3 has the first two alone), its alerts (active low) and its
+/// dies.
 pub struct Parts<M: Module> {
     /// The module's own LED, lit high.
     pub led: Option<M::Output>,
     pub leds: [Output<M>; 4],
     pub fan_alert: Input<M>,
+    /// The TMP1075's, on a v2.
     pub temp_alert: Input<M>,
-    pub diodes: Diodes<M>,
+    pub dies: Dies<M>,
     pub watchdog: M::Watchdog,
 }
 
@@ -95,12 +97,19 @@ async fn board_temp<M: Module>(sensor: &mut Tmp1075<BoardI2c<M>>) -> Option<i16>
 struct Fan<M: Module> {
     dev: Option<Emc230x<BoardI2c<M>>>,
     duty: u8,
+    /// The slowest duty.
+    min: u8,
     integral: i32,
     /// Readings in a row with the fan still, the chips powered.
     still: u8,
 }
 
 impl<M: Module> Fan<M> {
+    /// The integral alone spans the slowest duty to full speed.
+    fn integral_max(&self) -> i32 {
+        (100 - i32::from(self.min)) * 100
+    }
+
     /// Finds the fan controller of a newly connected board: the fan at full
     /// speed, and there again when nobody writes to the controller for 4 s.
     async fn find(&mut self, bus: &'static BusMutex<M>) {
@@ -141,7 +150,7 @@ impl<M: Module> Fan<M> {
 
     /// Full speed; whether the fan turns within [`FAN_SPIN_UP`].
     async fn spin_up(&mut self) -> bool {
-        self.integral = INTEGRAL_MAX;
+        self.integral = self.integral_max();
         if !self.set(100).await {
             defmt::error!("the fan controller does not answer");
             return false;
@@ -163,8 +172,9 @@ impl<M: Module> Fan<M> {
 
     /// The duty for `err` hundredths of °C over the target.
     fn regulate(&mut self, err: i32, dt_s: i32) -> u8 {
-        let floor = i32::from(FAN_MIN_PCT);
-        self.integral = (self.integral + err * KI_PER_100 * dt_s / 100).clamp(0, INTEGRAL_MAX);
+        let floor = i32::from(self.min);
+        self.integral =
+            (self.integral + err * KI_PER_100 * dt_s / 100).clamp(0, self.integral_max());
         let pct = floor + (err * KP + self.integral) / 100;
         pct.clamp(floor, 100) as u8
     }
@@ -177,13 +187,14 @@ pub async fn run<M: Module>(bus: &'static BusMutex<M>, parts: Parts<M>) -> ! {
         mut leds,
         mut fan_alert,
         mut temp_alert,
-        mut diodes,
+        mut dies,
         mut watchdog,
     } = parts;
     let mut tmp1075 = Tmp1075::with_address(TMP1075, bus::device::<M>(bus));
     let mut fan = Fan::<M> {
         dev: None,
         duty: 100,
+        min: 100,
         integral: 0,
         still: 0,
     };
@@ -199,18 +210,40 @@ pub async fn run<M: Module>(bus: &'static BusMutex<M>, parts: Parts<M>) -> ! {
         if status::chain_alive() {
             watchdog.feed();
         }
+        // a board just connected: set up before anything is asked of it
+        let connected = status::link().zip(status::model());
+        if let Some((link, model)) = connected
+            && seen != Some(link)
+        {
+            seen = Some(link);
+            fan.min = model.fan_min_pct();
+            fan.find(bus).await;
+            for led in &mut leds {
+                if let Err(e) = led.configure().await {
+                    expander::restart::<M>(e);
+                }
+            }
+            if let Err(e) = dies.connect(model).await {
+                expander::restart::<M>(e);
+            }
+        }
+
         if let Either::Second(what) = asked {
             match what {
                 Ask::SpinUp => {
                     if fan.dev.is_none() {
                         fan.find(bus).await;
                     }
-                    TURNS.signal(fan.spin_up().await);
+                    let ready = dies.prepare().await;
+                    if !ready {
+                        defmt::error!("the dies' sensor is not ready");
+                    }
+                    TURNS.signal(ready && fan.spin_up().await);
                 }
                 Ask::Calibrate => CALIBRATED.signal(match board_temp::<M>(&mut tmp1075).await {
-                    Some(t) => diodes.calibrate(f32::from(t) / 100.0).await,
+                    Some(t) => dies.calibrate(f32::from(t) / 100.0).await,
                     None => {
-                        defmt::warn!("no board temperature to take the diodes against");
+                        defmt::warn!("no board temperature to take the dies against");
                         Calibration::Unread
                     }
                 }),
@@ -223,7 +256,7 @@ pub async fn run<M: Module>(bus: &'static BusMutex<M>, parts: Parts<M>) -> ! {
             drive(led, alive);
         }
 
-        let Some(link) = status::link() else {
+        let Some((_, model)) = connected else {
             seen = None;
             fan.dev = None;
             status::update(|s| {
@@ -232,29 +265,18 @@ pub async fn run<M: Module>(bus: &'static BusMutex<M>, parts: Parts<M>) -> ! {
             });
             continue;
         };
-        if seen != Some(link) {
-            seen = Some(link);
-            fan.find(bus).await;
-            for led in &mut leds {
-                if let Err(e) = led.configure().await {
-                    expander::restart::<M>(e);
-                }
-            }
-            if let Err(e) = diodes.connect().await {
-                expander::restart::<M>(e);
-            }
-        }
-
         let board = board_temp::<M>(&mut tmp1075).await;
-        let dies = if status::powered() {
-            diodes.read().await
+        let temps = if status::powered() {
+            dies.read().await
         } else {
-            Default::default()
+            dies.unpowered().await;
+            [None; ASIC_MAX]
         };
-        if dies.iter().all(Option::is_some) {
+        let temps = &temps[..model.asic_cnt()];
+        if temps.iter().all(Option::is_some) {
             status::dies_seen();
         }
-        let hottest_die = dies.iter().flatten().copied().max();
+        let hottest_die = temps.iter().flatten().copied().max();
         let vrm = status::get().temp_right;
         status::update(|s| {
             s.temp_left = board;
@@ -264,11 +286,16 @@ pub async fn run<M: Module>(bus: &'static BusMutex<M>, parts: Parts<M>) -> ! {
         let hot = hottest_die.is_some_and(|t| t >= MAX_DIE_TEMP)
             || board.is_some_and(|t| t >= MAX_BOARD_TEMP);
         if hot && !status::overheat() {
-            defmt::error!("overheat: board {=?} c°C, dies {=?} c°C", board, dies);
+            defmt::error!("overheat: board {=?} c°C, dies {=?} c°C", board, temps);
         }
         let cool = hottest_die.is_none_or(|t| t < MAX_DIE_TEMP - COOL_MARGIN)
             && board.is_none_or(|t| t < MAX_BOARD_TEMP - COOL_MARGIN);
-        if let (Ok(fan), Ok(temp)) = (fan_alert.is_low().await, temp_alert.is_low().await)
+        // not connected on a v3
+        let temp = match model {
+            Model::X4V2 => temp_alert.is_low().await,
+            Model::X4V3 | Model::X8V3 => Ok(false),
+        };
+        if let (Ok(fan), Ok(temp)) = (fan_alert.is_low().await, temp)
             && (fan, temp) != last_alerts
         {
             if fan {
@@ -328,7 +355,7 @@ pub async fn run<M: Module>(bus: &'static BusMutex<M>, parts: Parts<M>) -> ! {
             defmt::info!(
                 "board {=?} c°C, dies {=?} c°C, VRM {=?} c°C; fan {=u8} %, {=?} RPM",
                 board,
-                dies,
+                temps,
                 vrm,
                 duty,
                 rpm

@@ -10,7 +10,7 @@ use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_time::Instant;
 use nebula_hicd::Status;
 
-use crate::board::{MAX_BLIND, MAX_CHAIN_SILENCE};
+use crate::board::{MAX_BLIND, MAX_CHAIN_SILENCE, Model};
 
 const IDLE: Status = Status {
     hashing: false,
@@ -29,6 +29,8 @@ const IDLE: Status = Status {
 };
 static STATUS: Mutex<CriticalSectionRawMutex, Cell<Status>> = Mutex::new(Cell::new(IDLE));
 
+/// The board last connected, kept while its supply is off.
+static MODEL: Mutex<CriticalSectionRawMutex, Cell<Option<Model>>> = Mutex::new(Cell::new(None));
 /// The board is powered and its bus is this module's: its I2C devices can
 /// be reached. Counts the connections, so that a task sees a new one.
 static LINKS: AtomicU32 = AtomicU32::new(0);
@@ -57,6 +59,15 @@ pub fn update(f: impl FnOnce(&mut Status)) {
         f(&mut s);
         c.set(s);
     });
+}
+
+/// Which board this is, once one was connected.
+pub fn model() -> Option<Model> {
+    MODEL.lock(Cell::get)
+}
+
+pub fn set_model(model: Model) {
+    MODEL.lock(|c| c.set(Some(model)));
 }
 
 pub fn set_linked(on: bool) {

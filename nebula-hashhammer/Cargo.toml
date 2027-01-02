@@ -3,7 +3,7 @@ name = "nebula-hashhammer"
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
-description = "The HashHammer 4x70 v2 hashboard: its chain, supply, cooling and sensors, whatever module drives it"
+description = "The HashHammer hashboard (4x70 v2, 4x70 v3, 8x70 v3): its chain, supply, cooling and sensors, whatever module drives it"
 
 [dependencies]
 ads1x1x = { version = "0.3", features = ["async"] }

@@ -1,15 +1,17 @@
-//! Nebula hashboard firmware for the HashHammer 4x70 v2, an ESP32-S3 (a
-//! BPI-Leaf-S3) in place of its 40-pin module: the board's four BM1370, run
-//! for a control board over USB with postcard-rpc (see `nebula-hicd`). What
-//! the board does is in `nebula-hashhammer`; the ESP32-S3's pins and its USB
-//! are here.
+//! Nebula hashboard firmware for the HashHammer (4x70 v2, 4x70 v3, 8x70 v3),
+//! an ESP32-S3 (a BPI-Leaf-S3) in place of its 40-pin module: the board's
+//! four or eight BM1370, run for a control board over USB with postcard-rpc
+//! (see `nebula-hicd`). What the board does is in `nebula-hashhammer`; the
+//! ESP32-S3's pins and its USB are here.
 //!
 //! | Signal       | J200 | ESP32-S3 |
 //! |--------------|------|----------|
 //! | chain TX, to the chips | 18 | GPIO37 |
 //! | chain RX, from the chips | 16 | GPIO38 |
-//! | chips' reset, active low | 19 | GPIO8 |
-//! | VLS_OE, the level shifter's enable | 40 | GPIO21 |
+//! | v2: chips' reset, active low | 19 | GPIO8 |
+//! | v2: VLS_OE, the level shifter's enable | 40 | GPIO21 |
+//! | v3: chips' reset, active low | 12 | GPIO21 |
+//! | v3: BI, the chain's busy input, low | 11 | GPIO15 |
 //! | SEL, the board's bus from this module | 33 | GPIO13 |
 //! | SR_CLK, the board-select token's clock | 29 | GPIO11 |
 //! | SR_DAT, the token | 31 | GPIO12 |
@@ -45,9 +47,10 @@ use nebula_hashhammer::{
     bus::{self, BusMutex},
     chain::{self, Hw},
     cooling,
+    dies::Dies,
     diodes::Diodes,
     expander::{self, Expander},
-    link::Link,
+    link::{Lines, Link},
     power::Psu,
 };
 use pca9555::Pca9555;
@@ -74,13 +77,14 @@ async fn main(spawner: Spawner) -> ! {
 
     // nothing driven high into the board: its supply may be off
     let low = |pin| Output::new(pin, Level::Low, OutputConfig::default());
-    let resetn = low(p.GPIO8.degrade());
-    let link = Link::new(
-        low(p.GPIO13.degrade()),
-        low(p.GPIO21.degrade()),
-        low(p.GPIO11.degrade()),
-        low(p.GPIO12.degrade()),
-    );
+    let link = Link::new(Lines {
+        sel: low(p.GPIO13.degrade()),
+        sr_clk: low(p.GPIO11.degrade()),
+        sr_dat: low(p.GPIO12.degrade()),
+        busy: low(p.GPIO15.degrade()),
+        reset_v2: low(p.GPIO8.degrade()),
+        oe_v2_reset_v3: low(p.GPIO21.degrade()),
+    });
 
     esp_rtos::start(TimerGroup::new(p.TIMG0).timer0);
     info!(
@@ -124,7 +128,7 @@ async fn main(spawner: Spawner) -> ! {
         bus,
         expander::Output::new(pins.pin13, false),
         expander::Output::new(pins.pin14, false),
-        pins.pin15,
+        expander::Output::new(pins.pin15, false),
     );
     let leds = [pins.pin3, pins.pin4, pins.pin5, pins.pin6].map(|p| expander::Output::new(p, true));
     let selects =
@@ -134,14 +138,13 @@ async fn main(spawner: Spawner) -> ! {
         leds,
         fan_alert: pins.pin7,
         temp_alert: pins.pin12,
-        diodes: Diodes::new(bus, selects),
+        dies: Dies::new(bus, Diodes::new(bus, selects)),
         watchdog: Dog(Rtc::new(p.RTC_TIMER).rwdt),
     };
     let hw = Hw {
         bus,
         link,
         uart: AsicUart::new(uart, uart_config),
-        resetn,
         psu,
     };
 

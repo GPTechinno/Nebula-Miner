@@ -1,4 +1,4 @@
-//! Runs HashHammer 4x70 v2 hashboards, an RP2040 in each one's module place
+//! Runs HashHammer hashboards (4x70 v2, 4x70 v3, 8x70 v3), an RP2040 in each one's module place
 //! running the hashboard firmware, each driven as the control board drives
 //! it (a `nebula_host::session::Session` over the board's USB): its chain
 //! started, jobs sent, the shares it finds checked.
@@ -12,6 +12,7 @@ mod window;
 
 use std::time::Instant;
 
+use nebula_hb_hashhammer_emu::hashhammer::Model;
 use nebula_hicd::ChainConfig;
 
 use crate::rig::Rig;
@@ -19,6 +20,7 @@ use crate::rig::Rig;
 pub struct Options {
     rom: String,
     elf: String,
+    model: Model,
     boards: usize,
     ms: u64,
     fast: bool,
@@ -30,14 +32,20 @@ pub struct Options {
     /// Every board's 12 V goes off, then on again, at these ms.
     supply_off: Option<u64>,
     supply_on: Option<u64>,
+    /// The chip whose diode is broken off.
+    open_diode: Option<usize>,
+    /// When the first chip's die runs away.
+    hot_die: Option<u64>,
     headless: bool,
     realtime: bool,
 }
 
 fn usage() -> String {
-    "usage: nebula-hb-hashhammer-emu [--rom FILE] [--boards N] [--ms N] [--fast] [--trace-uart] \
+    "usage: nebula-hb-hashhammer-emu [--board 4x70-v2|4x70-v3|8x70-v3] [--rom FILE] [--boards N] \
+     [--ms N] [--fast] [--trace-uart] \
      [--easy-bits N] [--budget N] [--job-ms N] [--vdd MV] [--freq MHZ] [--ticket N] \
-     [--supply-off MS] [--supply-on MS] [--headless] [--realtime] ELF"
+     [--supply-off MS] [--supply-on MS] [--open-diode CHIP] [--hot-die MS] \
+     [--headless] [--realtime] ELF"
         .into()
 }
 
@@ -49,6 +57,7 @@ fn options() -> Result<Options, String> {
         )
         .into(),
         elf: String::new(),
+        model: Model::default(),
         boards: 1,
         ms: 10_000,
         fast: false,
@@ -64,6 +73,8 @@ fn options() -> Result<Options, String> {
         },
         supply_off: None,
         supply_on: None,
+        open_diode: None,
+        hot_die: None,
         headless: false,
         realtime: false,
     };
@@ -76,6 +87,7 @@ fn options() -> Result<Options, String> {
         };
         match a.as_str() {
             "--rom" => o.rom = args.next().ok_or("--rom FILE")?,
+            "--board" => o.model = args.next().ok_or("--board BOARD")?.parse()?,
             "--boards" => o.boards = value("--boards")? as usize,
             "--ms" => o.ms = value("--ms")?,
             "--fast" => o.fast = true,
@@ -88,6 +100,8 @@ fn options() -> Result<Options, String> {
             "--ticket" => o.config.ticket_difficulty = value("--ticket")? as u32,
             "--supply-off" => o.supply_off = Some(value("--supply-off")?),
             "--supply-on" => o.supply_on = Some(value("--supply-on")?),
+            "--open-diode" => o.open_diode = Some(value("--open-diode")? as usize),
+            "--hot-die" => o.hot_die = Some(value("--hot-die")?),
             "--headless" => o.headless = true,
             "--realtime" => o.realtime = true,
             "-h" | "--help" => return Err(usage()),
