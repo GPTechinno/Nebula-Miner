@@ -195,10 +195,18 @@ pub const DIE_CHANNELS: [Channel; ASIC_MAX] = [
     Channel::Remote3,
     Channel::Remote2,
 ];
-/// A BM1370's diode reads 20 to 28 °C too warm on a TMP468 as it powers up:
-/// the least of it is taken off, °C, so that a die reads warmer than it is
-/// rather than cooler.
-pub const DIE_OFFSET_C: f32 = -20.0;
+/// A BM1370's diode reads too warm on a TMP468, each chip by its own amount,
+/// taken while the chips idle; a diode out of this range, °C, is a faulty one.
+pub const DIE_OVER_C: core::ops::RangeInclusive<f32> = 10.0..=40.0;
+/// What is taken off at most, °C, until the dies settle.
+pub const DIE_OVER_DEFAULT_C: f32 = 20.0;
+/// An idle die is a little warmer than the sensor it is taken against: taken
+/// this much warmer, °C, so that it reads warmer than it is rather than
+/// cooler.
+pub const DIE_IDLE_RISE_C: f32 = 3.0;
+/// The board's two sensors further apart than this, °C: the board has not
+/// settled.
+pub const BOARD_GAP_C: f32 = 4.0;
 /// The v3's red LED lights above this, °C. Nothing on the board turns the
 /// regulator off for a hot die: the module alone does, at [`MAX_DIE_TEMP`].
 pub const DIE_ALARM_C: f32 = 75.0;

@@ -205,7 +205,7 @@ const DIODES: [Channel; ASIC_MAX] = [
     Channel::Remote2,
 ];
 /// What a BM1370's diode reads over its die on a TMP468, °C.
-const DIODE_OVER: [f64; ASIC_MAX] = [20.0, 24.0, 26.0, 22.0, 21.0, 28.0, 23.0, 25.0];
+const DIODE_OVER: [f64; ASIC_MAX] = [20.0, 35.5, 12.0, 28.0, 21.0, 24.0, 15.0, 31.0];
 
 /// The voltage of chip `chip`'s diode at `celsius`.
 fn diode_volts(chip: usize, celsius: f64) -> f64 {
@@ -241,6 +241,8 @@ pub struct HashHammer {
     pub tmp468: Shared<Tmp464>,
     /// The chip whose diode is broken off, if any.
     pub open_diode: Option<usize>,
+    /// What each chip's diode reads over its die on a v3, °C.
+    pub diode_over: [f64; ASIC_MAX],
     /// Added to the first chip's die, °C.
     pub extra_heat: f64,
     /// The board's bus reaches the module.
@@ -328,6 +330,7 @@ impl HashHammer {
             ads1115,
             tmp468,
             open_diode: None,
+            diode_over: DIODE_OVER,
             extra_heat: 0.0,
             open,
             supply: true,
@@ -518,7 +521,7 @@ impl HashHammer {
             sensor.set_temperature(Channel::Local, self.board_temp as f32);
             for (i, &t) in self.die_temp.iter().enumerate() {
                 sensor.set_diode_fault(DIODES[i], (!routed(i)).then_some(DiodeFault::Open));
-                sensor.set_temperature(DIODES[i], (t + DIODE_OVER[i]) as f32);
+                sensor.set_temperature(DIODES[i], (t + self.diode_over[i]) as f32);
             }
             let elapsed = (now / 1000).saturating_sub(sensor.now());
             sensor.advance(elapsed);

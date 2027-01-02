@@ -35,7 +35,8 @@ repository). PAUSE, REAL TIME (off by default: the boards run as fast as they ca
 in the window, and a 12 V button on each board; `--board 4x70-v2` (the default), `4x70-v3` or
 `8x70-v3` chooses the board; `--boards N` runs several; `--headless` prints the
 logs and a summary instead, for `--ms` of virtual time, `--supply-off MS` and `--supply-on MS`
-switching every board's 12 V, `--open-diode CHIP` breaking a chip's diode off, `--hot-die MS` having
+switching every board's 12 V, `--open-diode CHIP` breaking a chip's diode off,
+`--diode-over DEGREES` having the first chip's read that much over its die (v3), `--hot-die MS` having
 the first chip's die run away. The log says when the module drives a line high into a board without
 its 12 V, when the expander drives a pin the board drives, and when a die is above its sensor's second limit.
 
@@ -60,7 +61,7 @@ its 12 V, when the expander drives a pin the board drives, and when a die is abo
   once its enable turns it on (`ON_OFF_CONFIG` at its default: the pin alone), VR_RDY after
   it, the slew to `VOUT_COMMAND` within `VOUT_MAX`; a power-on reset when the 12 V comes back.
 - **Dies, v3**: the TMP468 at 0x48, the `tmp464` crate's model, each channel open until its chip
-  routes its diode out, then 20 to 28 °C over its die; its THERM2 lights the red LED
+  routes its diode out, then 12 to 35.5 °C over its die; its THERM2 lights the red LED
   and leaves the regulator on.
 - **Dies, v2**: the ADS1115 at 0x4B converts the voltage of the diode the multiplexer selects, on 2.5 mA,
   once the chip routes it out (register 0x54 = 2): a diode with its own offset, the silicon's band

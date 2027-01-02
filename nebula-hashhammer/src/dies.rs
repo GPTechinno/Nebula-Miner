@@ -71,7 +71,7 @@ impl<M: Module> Dies<M> {
     /// `celsius`.
     pub async fn calibrate(&mut self, celsius: f32) -> Calibration {
         if self.is_v3() {
-            self.v3.arm().await
+            self.v3.arm(celsius).await
         } else {
             self.diodes.calibrate(celsius).await
         }

@@ -34,6 +34,8 @@ pub struct Options {
     supply_on: Option<u64>,
     /// The chip whose diode is broken off.
     open_diode: Option<usize>,
+    /// What the first chip's diode reads over its die on a v3, °C.
+    diode_over: Option<u64>,
     /// When the first chip's die runs away.
     hot_die: Option<u64>,
     headless: bool,
@@ -44,7 +46,7 @@ fn usage() -> String {
     "usage: nebula-hb-hashhammer-emu [--board 4x70-v2|4x70-v3|8x70-v3] [--rom FILE] [--boards N] \
      [--ms N] [--fast] [--trace-uart] \
      [--easy-bits N] [--budget N] [--job-ms N] [--vdd MV] [--freq MHZ] [--ticket N] \
-     [--supply-off MS] [--supply-on MS] [--open-diode CHIP] [--hot-die MS] \
+     [--supply-off MS] [--supply-on MS] [--open-diode CHIP] [--diode-over DEGREES] [--hot-die MS] \
      [--headless] [--realtime] ELF"
         .into()
 }
@@ -74,6 +76,7 @@ fn options() -> Result<Options, String> {
         supply_off: None,
         supply_on: None,
         open_diode: None,
+        diode_over: None,
         hot_die: None,
         headless: false,
         realtime: false,
@@ -101,6 +104,7 @@ fn options() -> Result<Options, String> {
             "--supply-off" => o.supply_off = Some(value("--supply-off")?),
             "--supply-on" => o.supply_on = Some(value("--supply-on")?),
             "--open-diode" => o.open_diode = Some(value("--open-diode")? as usize),
+            "--diode-over" => o.diode_over = Some(value("--diode-over")?),
             "--hot-die" => o.hot_die = Some(value("--hot-die")?),
             "--headless" => o.headless = true,
             "--realtime" => o.realtime = true,

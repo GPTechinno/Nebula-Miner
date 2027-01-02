@@ -97,6 +97,9 @@ impl Rig {
             let mut board =
                 HashHammer::new(o.model, rom.clone(), &elf, 0xD7F0_4A70_0000_0000 + b as u64)?;
             board.open_diode = o.open_diode;
+            if let Some(over) = o.diode_over {
+                board.diode_over[0] = over as f64;
+            }
             board.chip.set_fast(o.fast);
             board.trace_uart = o.trace_uart;
             board.chain.set_easy_bits(o.easy_bits);

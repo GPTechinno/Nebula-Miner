@@ -80,8 +80,11 @@ read too cold ever after: up to a minute then), and kept: a colder board later g
 references, the colder the nearer the dies are to the board's sensor. The slope assumes the lowest band gap a diode's fit
 gives, so a die reads a little warmer rather than cooler.
 
-On a v3: the TMP468 reads every diode, 20 °C taken off (a BM1370's diode reads 20 to 28 °C too warm
-on one, so a die reads warmer rather than cooler). Its two limits, 65 °C and 75 °C,
+On a v3: the TMP468 reads every diode. A BM1370's reads 10 to 40 °C too warm on one, each chip by its
+own amount: it is taken at each connection of the board, the chips idle, against the TMP468's own
+sensor, once the two no longer move apart; 3 °C less is taken off, for a die to read warmer rather
+than cooler. Dies that do not settle within a minute have 20 °C taken off at most, and a diode out of
+that range keeps the chain from starting. Its two limits, 65 °C and 75 °C,
 light the board's yellow and red LEDs. **Nothing on the board cuts the chips' supply for a hot die**:
 the second one also pulls the regulator's enable down, through a diode that leaves it too high to turn
 the regulator off. The firmware alone protects the chips, by its stop at 70 °C and its watchdog: never
@@ -98,5 +101,5 @@ Everything here comes from the boards' schematics (v2 and v3.2) and was run only
 [`nebula-hb-hashhammer-emu`](../nebula-hb-hashhammer-emu): the I2C bus at 50 kHz on the board's
 own pull-ups, the diode current's 2.5 mA and the diodes'
 voltages, the regulator's VID table, IMAX and phases as the board's was programmed, the fan's tach
-(two poles assumed); on a v3, each die's offset (it
-differs from a chip to the next).
+(two poles assumed); on a v3, how far an
+idle die is from the TMP468's own sensor.
